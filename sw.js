@@ -1,6 +1,6 @@
 // Service worker: lets the game open offline and start instantly.
 // Bump CACHE when you want every phone to drop its old copy of the files.
-const CACHE = 'sky-shield-v1';
+const CACHE = 'sky-shield-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

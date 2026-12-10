@@ -120,6 +120,9 @@ kbd{font-family:var(--mono);border:1px solid var(--line);border-radius:3px;paddi
 .bigcode{font-family:var(--display);font-size:44px;letter-spacing:.3em;color:var(--amber);text-align:center;padding:6px 0;user-select:all}
 #placebar{position:absolute;z-index:6;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--panel);border:1px solid var(--amber);border-radius:6px;padding:8px 10px;font-size:12px;max-width:calc(100% - 24px)}
 @media (min-width:821px){#placebar{left:calc((100% - 260px)/2)}}
+#askbar{position:absolute;z-index:7;left:50%;top:62%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;background:#121a29;border:1px solid var(--amber);border-radius:6px;padding:10px 14px;font-size:13px;line-height:1.4;text-align:center;width:max-content;max-width:calc(100% - 32px);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#askbar .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+@media (min-width:821px){#askbar{left:calc((100% - 260px)/2);max-width:calc(100% - 292px)}}
 .godb.on{background:#5b3fd6;border-color:#b9a6ff;color:#fff}
 .statwrap{overflow-x:auto}
 .st{width:100%;border-collapse:collapse;font-size:11px}.st th{color:var(--mute);font-weight:600;text-align:left;font-size:10px;text-transform:uppercase;padding:4px 4px}.st td{padding:6px 4px;border-top:1px solid var(--line);white-space:nowrap}
@@ -179,6 +182,7 @@ kbd{font-family:var(--mono);border:1px solid var(--line);border-radius:3px;paddi
   <button id="miniBtn"></button>
   <div id="menu" hidden></div>
   <div id="placebar" hidden><span id="pbText"></span><button id="pbOk" class="primary">Поставить</button><button id="pbNo">Отмена</button></div>
+  <div id="askbar" role="alertdialog" aria-live="assertive" hidden><span id="askText"></span><div class="row"><button id="askYes" class="primary"></button><button id="askNo"></button></div></div>
   <div class="overlay" id="overlay"><div class="card" id="card"></div></div>
 </div>
 
@@ -198,7 +202,7 @@ const WM=()=>[1,1,.7,.58,.5][NE]; // coalition: each opponent strikes a bit ligh
 const ADN=()=>NE>1?.85:1;
 const PAUSE=()=>D().pause+3*(NE-1);
 // ===== play with a friend: the host runs the whole game, the guest sees a mirrored copy (own base on the left) and sends commands =====
-const MP={on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],lt:0,lastRx:0,snapT:0,bldT:0,pingT:0,dirty:true,wait:false,winner:null,saveNE:null,lastS:{}};
+const MP={on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],lt:0,lastRx:0,snapT:0,bldT:0,pingT:0,dirty:true,wait:false,req:-1,cd:[0,0],reqT:0,asked:0,sn:0,rn:0,gap:.125,sentB:new Map(),winner:null,saveNE:null,lastS:{}};
 const MPM=600; // start money for both players
 const EB=b=>b.side===1&&!MP.on; // the computer opponent's bonuses never apply to a human
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
@@ -1552,7 +1556,7 @@ function tap(ev){
   if(!S.started||S.over)return;if(S.placing){placingTap(ev);return}const p=evWorld(ev);
   let near=null,nd=Math.max(26,22/VIEW.s);
   for(const e of S.e){if(e.side!==1||e.state==='fall'||e.kind==='bomb')continue;const d=hyp(e.x-p.x,e.y-e.z*ZK-p.y)-(PLANE.has(e.kind)?14:0);if(d<nd){nd=d;near=e}}
-  if(near){const i=S.prios.indexOf(near);if(i>=0)S.prios.splice(i,1);else{S.prios.push(near);if(S.prios.length>5){S.prios.shift();flash('Главных целей максимум 5: самая старая отметка снята')}}
+  if(near&&!(MP.on&&S.paused)){const i=S.prios.indexOf(near);if(i>=0)S.prios.splice(i,1);else{S.prios.push(near);if(S.prios.length>5){S.prios.shift();flash('Главных целей максимум 5: самая старая отметка снята')}}
     if(MP.role==='guest')MP.net.send('cmd',{a:'prio',ids:S.prios.map(e=>e.id)});return}
   const c=Math.floor(p.x/CELL),r=Math.floor(p.y/CELL);
   if(c<0||c>=COLS||r<0||r>=ROWS){closeMenu();return}
@@ -1565,11 +1569,12 @@ function tap(ev){
   else{closeMenu();sfx('deny');flash(terrain[r][c]===1?'На воде строить нельзя':'Здесь лес, строить нельзя')}
 }
 addEventListener('keydown',ev=>{
-  if(ev.key===' '&&ev.target.tagName!=='BUTTON'&&ev.target.tagName!=='INPUT'){ev.preventDefault();if(!MP.on)togglePause()}
+  if(ev.key===' '&&ev.target.tagName!=='BUTTON'&&ev.target.tagName!=='INPUT'){ev.preventDefault();if(!ev.repeat)togglePause()}
   else if(ev.key==='Escape'){if(S.placing)cancelPlacing();closeMenu()}
 });
 // pause freezes the whole audio clock: a siren stops mid-note and carries on from there when the game resumes
-function togglePause(){if(!S.started||S.over)return;if(MP.on){mpSurrender();return}S.paused=!S.paused;try{if(SND.ctx)S.paused?SND.ctx.suspend():SND.ctx.resume()}catch(e){}ui()}
+function setPaused(v){if(S.paused===v)return;S.paused=v;try{if(SND.ctx)v?SND.ctx.suspend():SND.ctx.resume()}catch(e){}}
+function togglePause(){if(!S.started||S.over)return;if(MP.on){mpPause('ask')}else setPaused(!S.paused);ui()}
 document.getElementById('pauseBtn').onclick=togglePause;
 document.getElementById('speedBtn').onclick=()=>{if(MP.on)return;S.speed=S.speed===1?2:S.speed===2?3:1;ui()};
 document.getElementById('godBtn').onclick=()=>{if(!S.started||S.over||MP.on)return;S.god=!S.god;
@@ -1891,10 +1896,12 @@ function ui(){
     `Идёт волна ${S.wave}. Осталось целей: <b>${S.e.filter(e=>e.side===1&&e.kind!=='bomb').length+S.q.length}</b>${comp}`)+eLine+arsLine+eco;
   $('waveBtn').disabled=S.phase!=='build'||!S.started||S.over;
   $('waveBtn').textContent=S.phase==='build'?(innerWidth<=820?`Волна (${Math.ceil(S.timer)})`:'Начать волну сейчас'):'Идёт волна';
-  $('pauseBtn').textContent=MP.on?'Сдаться':S.paused?'Продолжить':'Пауза';
+  const mine=MP.on&&MP.req===(MP.role==='guest'?1:0);
+  $('pauseBtn').textContent=mine?(innerWidth<=820?'Ждём…':'Ждём ответа…'):S.paused?'Продолжить':'Пауза';
+  $('pauseBtn').disabled=mine||(MP.on&&(S.over||MP.wait));askUI();
   $('waveBtn').hidden=MP.on;$('godBtn').hidden=MP.on;$('speedBtn').disabled=MP.on;
   const rt=S.b.reduce((a,b)=>b.side?a:a+repCost(b),0);
-  $('repBtn').textContent=rt>0?(innerWidth<=820?'Ремонт':`Починить всё · ${rt}`):(innerWidth<=820?'Цело':'Всё цело');$('repBtn').disabled=rt<=0||S.money<1||!S.started||S.over;
+  $('repBtn').textContent=rt>0?(innerWidth<=820?'Ремонт':`Починить всё · ${rt}`):(innerWidth<=820?'Цело':'Всё цело');$('repBtn').disabled=rt<=0||S.money<1||!S.started||S.over||(MP.on&&S.paused);
   $('speedBtn').textContent=(innerWidth<=820?'×':'Скорость ×')+S.speed;
   if(innerWidth<=820)$('fsBtn').textContent='⛶';
   updateMenu();
@@ -1993,11 +2000,14 @@ function mpEv(a){if(MP.ev.length<160)MP.ev.push(a)}
 function say(s,text,snd){if(!s){if(text)flash(text);if(snd)sfx(snd)}else if(MP.on)MP.msg1.push([text||'',snd?SNDN.indexOf(snd):-1])}
 // every action from the UI: done here, or sent to the host when you are the guest (cells converted back from the mirror)
 function act(c){if(S.god&&!MP.on&&c&&c.a!=='prio')S.godUsed=true; // god mode only voids the record once it has actually changed something
+  if(MP.on&&S.paused){flash('Игра на паузе');sfx('deny');return null}
   if(MP.role==='guest'){const o={...c};if(o.c!=null&&TYPES[o.t])o.c=COLS-o.c-TYPES[o.t].w;MP.net&&MP.net.send('cmd',o);return null}
   return doAct(0,c)}
 // the host applies an action for side s; everything the guest sends is checked here
 function doAct(s,c){
   if(!c||typeof c!=='object'||S.over)return null;
+  if(c.a==='pause'){if(MP.on)pauseAct(s,c.op,!!c.want);return null}
+  if(MP.on&&S.paused){say(s,'Игра на паузе','deny');return null}
   const mon=()=>s?S.money1:S.money,pay=v=>{if(s)S.money1-=v;else{S.money-=v;if(v>0)S.spentT=(S.spentT||0)+v}},B=id=>S.b.find(b=>b.id===id);
   switch(c.a){
     case 'build':{const t=c.t;if(!ORDER.includes(t))return null;const cc=c.c|0,rr=c.r|0,cost=price(t,s);
@@ -2018,6 +2028,13 @@ function doAct(s,c){
 
 // ===== network, part 2: transport (claude.ai rooms, or PeerJS anywhere else), snapshots, the guest's mirrored view, lobby =====
 const NET_T=['hello','start','snap','cmd','ping','bye'];
+// put split messages back together; every piece that arrives also proves the other side is still there
+function joiner(recv){const buf={};return(tp,x,peer)=>{if(!x||typeof x!=='object'||typeof x.d!=='string')return;
+  if(x.n==null){let o;try{o=JSON.parse(x.d)}catch(e){return}recv(tp,o,peer);return}
+  recv('ping',null,peer);
+  const key=peer+'|'+tp;let B=buf[key];if(!B||B.q!==x.q){if(B&&x.q<B.q)return;B=buf[key]={q:x.q,n:x.n,p:[],c:0}}
+  if(B.p[x.i]==null){B.p[x.i]=x.d;B.c++}
+  if(B.c===B.n){delete buf[key];let o;try{o=JSON.parse(B.p.join(''))}catch(e){return}recv(tp,o,peer)}}}
 // split a JSON text so that each piece stays under the room's 4 KiB limit after its own JSON escaping
 function byteSlices(s,lim){const out=[];let st=0,b=0;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i),k=c===34||c===92?2:c<32?6:c<128?1:c<0x800?2:3;if(b+k>lim){out.push(s.slice(st,i));st=i;b=0}b+=k}out.push(s.slice(st));return out}
 function loadPeerJS(){if(window.Peer)return Promise.resolve();return new Promise((res,rej)=>{const urls=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'];let i=0;
@@ -2026,26 +2043,24 @@ async function netOpen(code,role,recv){
   const name='ss-'+code.toLowerCase();let room=null;
   try{if(window.claude&&typeof window.claude.use==='function')room=await window.claude.use('room')}catch(e){}
   if(room){
-    const r=await room.join(name);let seq=0;const buf={};
-    const deliver=(tp,m)=>{const x=m.data;if(!x||typeof x!=='object'||typeof x.d!=='string')return;
-      if(x.n==null){let o;try{o=JSON.parse(x.d)}catch(e){return}recv(tp,o,m.peer);return}
-      const key=m.peer+'|'+tp;let B=buf[key];if(!B||B.q!==x.q){if(B&&x.q<B.q)return;B=buf[key]={q:x.q,n:x.n,p:[],c:0}}
-      if(B.p[x.i]==null){B.p[x.i]=x.d;B.c++}
-      if(B.c===B.n){delete buf[key];let o;try{o=JSON.parse(B.p.join(''))}catch(e){return}recv(tp,o,m.peer)}};
-    for(const tp of NET_T)r.on(tp,m=>{if(!m.sameTab)deliver(tp,m)});
+    const r=await room.join(name);let seq=0;const join=joiner(recv);
+    for(const tp of NET_T)r.on(tp,m=>{if(!m.sameTab)join(tp,m.data,m.peer)});
     const fail=e=>{if(e&&e.code==='not_permitted')MP.err='perm'};
+    // send() returns how many messages it cost: the room drops everything past about 40 a second
     return{kind:'room',send(tp,d){const parts=byteSlices(JSON.stringify(d),3600);
-      if(parts.length===1){r.emit(tp,{d:parts[0]}).catch(fail);return}const q=++seq;parts.forEach((p,i)=>r.emit(tp,{q,i,n:parts.length,d:p}).catch(fail))},
+      if(parts.length===1){r.emit(tp,{d:parts[0]}).catch(fail);return 1}const q=++seq;parts.forEach((p,i)=>r.emit(tp,{q,i,n:parts.length,d:p}).catch(fail));return parts.length},
       close(){try{r.leave()}catch(e){}}};
   }
   await loadPeerJS();
   return new Promise((res,rej)=>{
     const peer=role==='host'?new Peer('skyshield-'+code.toLowerCase()):new Peer();let conn=null,done=false;
-    const T={kind:'peer',send(tp,d){if(conn&&conn.open)try{conn.send({tp,d})}catch(e){}},close(){try{peer.destroy()}catch(e){}}};
-    const wire=c=>{c.on('data',x=>{if(x&&typeof x.tp==='string')recv(x.tp,x.d,c.peer)});c.on('close',()=>{if(conn===c)recv('bye',{},c.peer)})};
+    let seq=0;const join=joiner(recv);
+    const T={kind:'peer',send(tp,d){if(conn&&conn.open)try{const parts=byteSlices(JSON.stringify(d),12000);
+      if(parts.length===1)conn.send({tp,d:parts[0]});else{const q=++seq;parts.forEach((p,i)=>conn.send({tp,q,i,n:parts.length,d:p}))}}catch(e){}return 1},close(){try{peer.destroy()}catch(e){}}};
+    const wire=c=>{c.on('data',x=>{if(x&&typeof x.tp==='string')join(x.tp,x,c.peer)});c.on('close',()=>{if(conn===c)recv('bye',{},c.peer)})};
     peer.on('error',e=>{if(!done){done=true;rej(e)}});
     if(role==='host'){peer.on('open',()=>{done=true;res(T)});peer.on('connection',c=>{if(conn&&conn.open){c.on('open',()=>c.close());return}conn=c;wire(c)})}
-    else{peer.on('open',()=>{conn=peer.connect('skyshield-'+code.toLowerCase(),{serialization:'json'});wire(conn);conn.on('open',()=>{if(!done){done=true;res(T)}})});
+    else{peer.on('open',()=>{conn=peer.connect('skyshield-'+code.toLowerCase(),{serialization:'json',reliable:true});wire(conn);conn.on('open',()=>{if(!done){done=true;res(T)}})});
       setTimeout(()=>{if(!done){done=true;rej(new Error('timeout'))}},20000)}
   });
 }
@@ -2053,7 +2068,7 @@ async function netOpen(code,role,recv){
 // ----- lobby
 function genCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=A[Math.floor(Math.random()*A.length)];return s}
 function mpReset(){try{MP.net&&MP.net.close()}catch(e){}clearInterval(MP.helloI);
-  Object.assign(MP,{on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],wait:false,winner:null,err:null,pend:null});
+  Object.assign(MP,{on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],wait:false,winner:null,err:null,pend:null,req:-1});
   if(MP.saveNE){NE=MP.saveNE;MP.saveNE=null}}
 function mpToMenu(){if(MP.on&&!S.over&&MP.net)MP.net.send('bye',{});mpReset();newGame();CAM.user=false;resize();intro();ui()}
 function lobby(title,body){showCard(`<h2>${title}</h2>${body}<p class="hint" id="lbSt"></p><button id="lbNo">Отмена</button>`);$('lbNo').onclick=()=>{mpReset();intro()}}
@@ -2079,7 +2094,7 @@ async function mpJoin(code){
   MP.net.send('hello',{v:1})}
 function mpBegin(role){
   clearInterval(MP.helloI);MP.on=true;MP.role=role;MP.mir=role==='guest';MP.pend=null;if(MP.saveNE==null)MP.saveNE=NE;NE=1;
-  Object.assign(MP,{ev:[],msg1:[],shotQ:[],lt:0,dirty:true,wait:false,winner:null,lastRx:performance.now(),snapT:0,bldT:9,pingT:0,sparks:0,gotB:false});
+  Object.assign(MP,{ev:[],msg1:[],shotQ:[],lt:0,dirty:true,wait:false,winner:null,lastRx:performance.now(),snapT:0,bldT:9,pingT:0,sparks:0,gotB:false,req:-1,cd:[0,0],reqT:0,asked:0,sn:0,rn:0,gap:.125,sentB:new Map()});
   newGame();S.started=true;S.speed=1;CAM.user=false;resize();hideCard();audioInit();ui();
   flash(role==='host'?'Друг подключился. В бой!':'Подключено. В бой!');sfx('win')}
 function mpRecv(tp,d,peer){
@@ -2092,38 +2107,74 @@ function mpRecv(tp,d,peer){
     if(tp==='start'){if(!MP.on&&MP.pend){MP.peer=peer;mpBegin('guest')}return}
     if(peer!==MP.peer||!MP.on)return;MP.lastRx=performance.now();
     if(tp==='snap')mpApply(d);
-    else if(tp==='bye'&&!S.over){S.over=true;mpCard(true,'Соперник вышел из игры')}
+    else if(tp==='bye'&&!S.over){S.over=true;MP.req=-1;setPaused(false);mpCard(true,'Соперник вышел из игры')}
   }}
 addEventListener('pagehide',()=>{if(MP.on&&!S.over&&MP.net)MP.net.send('bye',{})});
 
-// ----- host: one snapshot every 1/8 s; buildings every ~0.6 s or right after a change
+// ----- pause by agreement: one player asks, the other answers; the same again to resume. The host holds the state
+// req: which side is asking (-1 nobody). want: true = pause, false = resume
+function pauseAct(s,op,want){
+  if(S.over||want===S.paused)return;const o=1-s,now=performance.now();
+  if(op==='ask'&&MP.req===o)op='yes'; // both pressed: that is agreement
+  if(op==='ask'){if(MP.req===s)return;
+    if(now<MP.cd[s]){say(s,`Повторить можно через ${Math.ceil((MP.cd[s]-now)/1000)} с`,'deny');return}
+    MP.req=s;MP.reqT=now;say(o,null,'warn')}
+  else if(op==='cancel'){if(MP.req===s){MP.req=-1;MP.cd[s]=now+5000}}
+  else if(MP.req!==o)return;
+  else if(op==='yes'){MP.req=-1;MP.cd=[0,0];setPaused(want);if(!want){say(0,'Игра продолжается');say(1,'Игра продолжается')}}
+  else if(op==='no'){MP.req=-1;MP.cd[o]=now+10000;say(o,want?'Соперник отказался от паузы':'Соперник просит ещё подождать','deny')}
+  ui()}
+function mpPause(op){const want=!S.paused;
+  if(MP.role==='guest'){if(MP.net&&!MP.wait)MP.net.send('cmd',{a:'pause',op,want})}else pauseAct(0,op,want)}
+function askUI(){const bar=$('askbar'),me=MP.role==='guest'?1:0,show=MP.on&&!S.over&&MP.req>=0;bar.hidden=!show;if(!show)return;
+  const mine=MP.req===me,p=S.paused;
+  $('askText').textContent=mine?(p?'Ждём, когда соперник согласится продолжить…':'Ждём ответа соперника на паузу…'):(p?'Соперник предлагает продолжить игру':'Соперник просит паузу');
+  $('askYes').hidden=mine;$('askYes').textContent=p?'Продолжить':'Согласиться';
+  $('askNo').textContent=mine?'Отменить':p?'Ещё подождать':'Отказаться'}
+$('askYes').onclick=()=>{mpPause('yes');$('askYes').blur()};
+$('askNo').onclick=()=>{mpPause(MP.req===(MP.role==='guest'?1:0)?'cancel':'no');$('askNo').blur()};
+
+// ----- host: up to 8 snapshots a second (fewer when they are big); changed buildings at once, the full list every ~0.6 s
 function mpSendSnap(force){
-  const R=Math.round,o={t:R(S.t*10),m:R(S.money1),k:S.kills1,z:S.razed1,br:S.broke1?1:0,
+  const R=Math.round,o={n:++MP.sn,ps:S.paused?1:0,rq:MP.req,t:R(S.t*10),m:R(S.money1),k:S.kills1,z:S.razed1,br:S.broke1?1:0,
     e:S.e.map(e=>{const a=[e.id,KN.indexOf(e.kind),e.side,R(e.x),R(e.y),R(e.z),R(e.vx),R(e.vy),R(e.vz),R(e.hp*10),R(e.max*10),(e.state==='fall'?1:0)|(e.jam?2:0)|(e.man?4:0),e.target?e.target.id:0];if(FALLING.has(e.kind))a.push(R(e.g));return a}),
     p:S.p.filter(p=>p.kind==='int').map(p=>[p.id,p.side,R(p.x),R(p.y),R(p.z),R(p.vx),R(p.vy),R(p.vz)]),
     g:S.b.filter(b=>b.shots).map(b=>{const a=[b.id,R(b.ang*100),b.shots];b.shots=0;return a}),
     ev:MP.ev.splice(0),ms:MP.msg1.splice(0)};
   MP.sparks=0;
-  if(force||MP.dirty||MP.bldT>.6){MP.dirty=false;MP.bldT=0;
-    o.b=S.b.map(b=>{const st=stats(b);return[b.id,TN.indexOf(b.type),b.side,b.c,b.r,b.lvl,R(b.hp),R((b.ammo||0)*10)/10,R((b.rl||0)*10),R(b.ang*100),st.heatCap?R((b.heat||0)/st.heatCap*100):0,b.hot?1:0,R(b.spent||0)]})}
+  const row=b=>{const st=stats(b);return[b.id,TN.indexOf(b.type),b.side,b.c,b.r,b.lvl,R(b.hp),R((b.ammo||0)*10)/10,R((b.rl||0)*10),R(b.ang*100),st.heatCap?R((b.heat||0)/st.heatCap*100):0,b.hot?1:0,R(b.spent||0)]};
+  const key=b=>b.lvl+'|'+R(b.spent||0)+'|'+(b.hp>=maxHp(b)?1:0);
+  if(force||MP.bldT>.6){MP.dirty=false;MP.bldT=0;o.b=S.b.map(row);MP.sentB=new Map(S.b.map(b=>[b.id,key(b)]))}
+  else if(MP.dirty){MP.dirty=false; // something was built, upgraded, repaired or sold: send only that
+    const live=new Set(S.b.map(b=>b.id)),bx=[...MP.sentB.keys()].filter(id=>!live.has(id)),ch=S.b.filter(b=>MP.sentB.get(b.id)!==key(b));
+    o.bu=ch.map(row);o.bx=bx;for(const b of ch)MP.sentB.set(b.id,key(b));for(const id of bx)MP.sentB.delete(id)}
   if(S.over)o.over=MP.winner;
-  MP.net.send('snap',o)}
+  return MP.net.send('snap',o)}
 function mpTick(dt){
   const now=performance.now();
-  if(MP.role==='host'&&MP.net){MP.snapT+=dt;MP.bldT+=dt;if(MP.snapT>=(S.over?.5:.125)){MP.snapT=0;mpSendSnap()}}
+  if(MP.role==='host'&&MP.net){MP.snapT+=dt;MP.bldT+=dt;
+    if(MP.req>=0&&!S.paused&&now-MP.reqT>20000){const by=MP.req;MP.req=-1;say(by,'Соперник не ответил на паузу','deny')}
+    // stay at about 24 messages a second, well under the room's limit
+    if(MP.snapT>=Math.max(S.over?.5:S.paused?.25:.125,MP.gap)){MP.snapT=0;MP.gap=mpSendSnap()/24}}
   if(MP.role==='guest'&&MP.net&&!S.over){MP.pingT+=dt;if(MP.pingT>1){MP.pingT=0;MP.net.send('ping',{})}}
-  const w=!S.over&&now-MP.lastRx>(MP.role==='host'?5000:3000);if(w!==MP.wait){MP.wait=w;ui()}}
+  const w=!S.over&&now-MP.lastRx>6000;if(w!==MP.wait){MP.wait=w;ui()}}
+// during a pause people switch to other apps; the animation loop stops then, so keep the link alive from a timer
+setInterval(()=>{if(!document.hidden||!MP.on||!MP.net||S.over||!S.paused)return;if(MP.role==='host')mpSendSnap();else MP.net.send('ping',{})},1500);
 
 // ----- guest: rebuild the mirrored world from snapshots (x → WW−x, side → 1−side) and animate between them
 function mpApply(o){
+  if(o.n<=MP.rn)return;MP.rn=o.n; // an older snapshot that arrived late
   const W=WW;S.t=o.t/10;S.money=o.m;S.kills=o.k;S.razed=o.z;S.broke=!!o.br;
-  if(o.b){const old=new Map(S.b.map(b=>[b.id,b]));
-    S.b=o.b.map(a=>{const type=TN[a[1]],t=TYPES[type];if(!t)return null;let b=old.get(a[0]);if(!b||b.type!==type)b={id:a[0],type,w:t.w,h:t.h,cd:0,hitT:-99};
+  const rq=o.rq??-1,changed=rq!==MP.req||!!o.ps!==S.paused;MP.req=rq;setPaused(!!o.ps);if(changed)ui();
+  if(o.b||o.bu){const old=new Map(S.b.map(b=>[b.id,b]));
+    const make=a=>{const type=TN[a[1]],t=TYPES[type];if(!t)return null;let b=old.get(a[0]);if(!b||b.type!==type)b={id:a[0],type,w:t.w,h:t.h,cd:0,hitT:-99};
       const side=1-a[2],c=COLS-a[3]-t.w;if(b.hp!=null&&a[6]<b.hp-.5)b.hitT=S.t;Object.assign(b,{side,f:side?1:0,c,r:a[4],lvl:a[5],hp:a[6],ammo:a[7],rl:a[8]/10,ang:Math.PI-a[9]/100,hot:!!a[11],spent:a[12],cx:(c+t.w/2)*CELL,cy:(a[4]+t.h/2)*CELL});
-      if(type==='gun')b.heat=a[10]/100*stats(b).heatCap;return b}).filter(Boolean);
+      if(type==='gun')b.heat=a[10]/100*stats(b).heatCap;return b};
+    if(o.b)S.b=o.b.map(make).filter(Boolean);
+    else{const all=new Map(old);for(const id of o.bx||[])all.delete(id);for(const a of o.bu){const b=make(a);if(b)all.set(b.id,b)}S.b=[...all.values()]}
     MP.hqPos=MP.hqPos||{};for(const b of S.b)if(b.type==='hq')MP.hqPos[b.side]={x:b.cx,y:b.cy};
     S.grid=terrain.map(r=>r.map(v=>v?-1:0));for(const b of S.b)for(let y=b.r;y<b.r+b.h;y++)for(let x=b.c;x<b.c+b.w;x++)if(S.grid[y])S.grid[y][x]=b.id;
-    if(!MP.gotB){MP.gotB=true;CAM.user=false;resize()}}
+    if(!MP.gotB&&o.b){MP.gotB=true;CAM.user=false;resize()}}
   const bid=new Map(S.b.map(b=>[b.id,b])),old=new Map(S.e.map(e=>[e.id,e]));
   S.e=(o.e||[]).map(a=>{const kind=KN[a[1]];if(!EN[kind])return null;let e=old.get(a[0]);const fresh=!e;if(!e)e={id:a[0],kind,ph:rnd(0,6),pow:1};
     const x=W-a[3],y=a[4],z=a[5];
@@ -2156,6 +2207,7 @@ function shotFx(b){const st=stats(b),sx=b.cx,sy=b.cy,sz=6,spd=480;
   S.p.push({kind:'shell',side:b.side,x:sx+Math.cos(b.ang)*14,y:sy+Math.sin(b.ang)*14,z:sz,vx:dx/tt+j(),vy:dy/tt+j(),vz:dz/tt+j(),life:tt+.25,dmg:0});
   sfx('gun',.35,sx,sy);fxp({x:sx+Math.cos(b.ang)*16,y:sy+Math.sin(b.ang)*16,z:sz,vx:0,vy:0,vz:0,life:.07,max:.07,s:5,c:'flash'})}
 function guestUpdate(dt){
+  if(S.paused)return;
   S.t+=dt;MP.lt+=dt;
   while(MP.shotQ.length&&MP.shotQ[0].t<=MP.lt){const q=MP.shotQ.shift();if(S.b.includes(q.b)&&!S.over)shotFx(q.b)}
   if(MP.shotQ.length>200)MP.shotQ.splice(0,MP.shotQ.length-200);
@@ -2177,14 +2229,14 @@ function guestUpdate(dt){
   S.shake=Math.max(0,S.shake-dt*20);if(S.msg){S.msg.t-=dt;if(S.msg.t<=0)S.msg=null}}
 
 // ----- end of the duel
-function mpEnd(winner,why){if(S.over)return;S.over=true;MP.winner=winner;closeMenu();if(MP.net)mpSendSnap(true);finale(winner===0,()=>mpCard(winner===0,why),!why)}
+function mpEnd(winner,why){if(S.over)return;S.over=true;MP.req=-1;setPaused(false);MP.winner=winner;closeMenu();if(MP.net)mpSendSnap(true);finale(winner===0,()=>mpCard(winner===0,why),!why)}
 function mpCard(win,why){sfx(win?'win':'lose');
   const t=S.t,tm=`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
   showCard(`<h2>${win?'Победа':'Поражение'}</h2><p>${why||(win?'Штаб соперника разрушен':'Твой штаб разрушен')}. Время боя: <b>${tm}</b>. Сбито целей: <b>${S.kills}</b>, разрушено зданий соперника: <b>${S.razed}</b>.</p><button class="primary" id="again">В меню</button>`);
   $('again').onclick=mpToMenu}
 function mpSurrender(){const now=performance.now();
   if(!(MP.surrT&&now-MP.surrT<3000)){MP.surrT=now;flash('Нажми «Сдаться» ещё раз, чтобы выйти из боя');return}
-  MP.surrT=0;if(MP.role==='host')mpEnd(1,'Ты сдался');else{if(MP.net)MP.net.send('bye',{});S.over=true;closeMenu();mpCard(false,'Ты сдался')}}
+  MP.surrT=0;if(MP.role==='host')mpEnd(1,'Ты сдался');else{if(MP.net)MP.net.send('bye',{});S.over=true;MP.req=-1;setPaused(false);closeMenu();mpCard(false,'Ты сдался')}}
 
 
 // ===== loop =====
@@ -2195,6 +2247,7 @@ function loop(now){
   if(MP.role==='guest'){if(S.started)guestUpdate(dt)}
   else if(S.started&&!S.paused&&!S.over&&!(MP.on&&MP.wait))for(let i=0;i<S.speed;i++){update(dt);if(S.over)break}
   if(MP.on)mpTick(dt);
+  if(MP.on&&S.paused&&S.msg){S.msg.t-=dt;if(S.msg.t<=0)S.msg=null} // notices still fade during a duel pause
   if(S.fin)finUpdate(dt);
   else if(S.shake&&(S.paused||S.over))S.shake=Math.max(0,S.shake-dt*20); // the game update is not running, so let the shake die out here
   if(S.pend&&S.pend.length){S.pT+=dt;S.pend=S.pend.filter(q=>{if(S.pT<q.t)return true;boom(q.x,q.y,q.z,q.k==='ballistic'||q.k==='hyper'?1.2:.8,'#ff8a3d',true);sfx('pop',.6,q.x,q.y);return false})}
