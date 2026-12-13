@@ -1,5 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}html,body{overscroll-behavior:none}</style>
-<title>Небесный щит</title>
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}html,body{overscroll-behavior:none}</style><title>Небесный щит</title>
 <meta name="description" content="Игра про противовоздушную оборону">
 <meta name="theme-color" content="#0b1018">
 <meta name="mobile-web-app-capable" content="yes">
@@ -10,6 +9,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head><body>
+
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
@@ -89,6 +89,9 @@ kbd{font-family:var(--mono);border:1px solid var(--line);border-radius:3px;paddi
 
 .overlay{position:absolute;inset:0;z-index:10;display:flex;align-items:flex-start;justify-content:center;background:rgba(5,8,14,.8);padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
 .overlay[hidden]{display:none}
+.overlay:focus{outline:none}
+@media (max-width:820px){.overlay{padding-bottom:120px}}
+.overlay{transform:translateZ(0);will-change:scroll-position} /* phone browsers: the system bar can cover the bottom of the page, keep room to scroll the last buttons into view */
 .card{width:100%;max-width:560px;box-sizing:border-box;margin:auto 0;flex:none;touch-action:pan-y;background:#121a29;border:1px solid var(--line);border-radius:6px;padding:20px 22px;display:flex;flex-direction:column;gap:10px}
 .card h2{font-family:var(--display);font-weight:400;margin:0;font-size:26px;color:var(--amber);letter-spacing:.04em}
 .card p{margin:0;font-size:13px;line-height:1.55}
@@ -191,26 +194,59 @@ kbd{font-family:var(--mono);border:1px solid var(--line);border-radius:3px;paddi
 const CELL=40,COLS=56,BAND=18,WW=COLS*CELL,ZK=.42,GRAV=160;
 // number of opponents: each owns one horizontal band of the enemy side; the map grows taller with them
 let NE=1;try{const v=+localStorage.getItem('skyshield-ne');if(v>=1&&v<=3)NE=v}catch(e){}
+// ===== game modes: classic (you vs a coalition), 1x1x1 and 1x1x1x1 (every player for himself), 2x2 (you and an ally vs two) =====
+const MODES={
+  classic:{name:'Классика',sub:'ты против коалиции',ne:0,ffa:false,ally:false,d:'Ты один слева, за рекой от одного до трёх противников. Они заодно и бьют только по тебе.'},
+  ffa3:{name:'1×1×1',sub:'каждый за себя',ne:2,ffa:true,ring:true,ally:false,d:'Три игрока, у каждого своя база, союзников нет. Базы стоят треугольником: ты внизу слева, один соперник сверху, второй внизу справа. Три реки сходятся в центре, две из них впадают в озёра по краям карты. Соперники бьют не только тебя, но и друг друга и не щадят никого. Побеждает последний, кто остался. Чем дольше партия, тем сильнее их удары, так что долго пережидать не выйдет. Если твой штаб падёт, ты проиграл.'},
+  ffa4:{name:'1×1×1×1',sub:'четверо, каждый за себя',ne:3,ffa:true,ring:true,ally:false,d:'Четыре игрока, базы по четырём углам карты вокруг пересечения рек, все против всех, и у каждого два соседа. Их удары делятся между тобой и остальными, а твои приходят туда, куда ты решишь. Побеждает последний, кто остался.'},
+  team22:{name:'2×2',sub:'вдвоём против двоих',ne:2,ffa:false,ally:true,d:'Ты и союзник (его ведёт компьютер) против двух противников. Союзник строит, чинит и усиливает свою базу на нижней половине твоего берега, а позже заводит пусковые и сам бьёт по врагам. Нажми на здание союзника, чтобы передать ему деньги. Противники бьют по вам обоим. Проигрыш, только если падут оба ваших штаба; победа, когда падут оба вражеских.'}
+};
+let MODE='classic';try{const v=localStorage.getItem('skyshield-mode');if(MODES[v])MODE=v}catch(e){}
+let NEC=NE; // the opponent count picked for the classic mode
+if(MODES[MODE].ne)NE=MODES[MODE].ne;
+let FFAF=false,AL=false,VIC=0; // FFAF: rival factions fight each other; AL: the ally is acting; VIC: whose buildings the strike being planned goes at (0 = yours)
+const ALLYM=()=>MODES[MODE].ally&&!MP.on;
+const COG=()=>MP.co&&MP.role==='guest'; // online 2x2, and this is the guest (the ally's player)
+const NETON=()=>MP.on||MP.go; // a network game is running (duel or 2x2)
+let CO_ACT=false; // the host is carrying out the guest's command
 let ROWS=BAND*NE,WH=ROWS*CELL,mapNE=0,mapKey='';
 // territory: you build in columns [0,PZ), the enemy owns [EZ,COLS), the river strip between is neutral
 const PZ=24,EZ=32,zoneOf=c=>c<PZ?0:c>=EZ?1:-1;
 const bandOf=r=>Math.min(NE,1+Math.floor(r/BAND)); // which opponent owns this row of the enemy side
+const RINGM=()=>!!MODES[MODE].ring&&!MP.on; // bases stand around the middle instead of across a river
+let TRSWAP=0,FFH=new Set(); // TRSWAP: a guest in online 1x1x1(x1) sees its own base as number 0; FFH: factions run by people
+let TR=[]; // territories: TR[0] is yours, TR[k] belongs to opponent k; flip: its front (towards the middle) is on its east side
+function ringTR(){const a={c0:0,c1:24,r0:0,r1:18,flip:true},b={c0:32,c1:56,r0:0,r1:18};
+  return NE===2?[{c0:0,c1:24,r0:24,r1:42},{c0:16,c1:40,r0:0,r1:18},{c0:32,c1:56,r0:24,r1:42}]:[{c0:0,c1:24,r0:24,r1:42},a,b,{c0:32,c1:56,r0:24,r1:42}]}
+function classicTR(){const t=[{c0:0,c1:PZ,r0:0,r1:ROWS}];for(let k=1;k<=NE;k++)t.push({c0:EZ,c1:COLS,r0:(k-1)*BAND,r1:k*BAND});return t}
+const ER=(a,b,T)=>T.flip?[T.c1-b,T.c1-a]:[T.c0+a,T.c0+b]; // columns counted from a territory's front edge
+function sideAt(c,r){if(RINGM()){for(let k=0;k<TR.length;k++){const t=TR[k];if(c>=t.c0&&c<t.c1&&r>=t.r0&&r<t.r1)return k?1:0}return -1}return zoneOf(c)}
+function facOf(c,r){if(RINGM()){for(let k=1;k<TR.length;k++){const t=TR[k];if(c>=t.c0&&c<t.c1&&r>=t.r0&&r<t.r1)return k}return 0}return bandOf(r)}
+const ringBlock=(c,r)=>{for(let k=0;k<TR.length;k++){const t=TR[k];if(c>=t.c0&&c<t.c1&&r>=t.r0&&r<t.r1){const cc=c-t.c0,rr=r-t.r0;return k?(rr>=1&&rr<=16):(cc>=3&&cc<=20&&rr>=2&&rr<=15)}}return false};
+function ringLines(g){g.lineWidth=1;TR.forEach((t,k)=>{g.strokeStyle=k?'rgba(255,160,150,.05)':'rgba(160,190,220,.07)';g.beginPath();for(let c=t.c0;c<=t.c1;c++){g.moveTo(c*CELL,t.r0*CELL);g.lineTo(c*CELL,t.r1*CELL)}for(let r=t.r0;r<=t.r1;r++){g.moveTo(t.c0*CELL,r*CELL);g.lineTo(t.c1*CELL,r*CELL)}g.stroke()});
+  g.lineWidth=2;g.setLineDash([12,8]);TR.forEach((t,k)=>{g.strokeStyle=k?'rgba(255,90,78,.5)':'rgba(111,211,255,.5)';g.strokeRect(t.c0*CELL,t.r0*CELL,(t.c1-t.c0)*CELL,(t.r1-t.r0)*CELL)})}
 let CF=null; // the opponent whose AI is acting right now (null: any)
 const mineF=b=>b.side===1&&(!CF||b.f===CF);
-const fname=f=>NE>1?`Противник ${f}`:'Противник';
+const fname=f=>FFAF?`Игрок ${(COG()&&f===MP.slot?0:f)+1}`:NE>1?`Противник ${f}`:'Противник';
+// hostility: different sides, or (every-man-for-himself) different factions on the enemy bank. Works for buildings, flyers, shells and interceptors (all carry side and f)
+const hos=(a,b)=>a.side!==b.side||(FFAF&&a.side===1&&a.f!=null&&b.f!=null&&a.f!==b.f);
+const vb=b=>VIC?(b.side===1&&b.f===VIC):b.side===0; // is b a target of the strike being planned
+const withVic=(v,fn)=>{const o=VIC;VIC=v;try{return fn()}finally{VIC=o}};
+const vicOf=v=>v&&S.F[v-1]&&!S.F[v-1].dead?v:0;
+const FCOL=['#ff5a4e','#ffb347','#b9a6ff','#5be3b0'];
 const WM=()=>[1,1,.7,.58,.5][NE]; // coalition: each opponent strikes a bit lighter, together they hit harder
 const ADN=()=>NE>1?.85:1;
 const PAUSE=()=>D().pause+3*(NE-1);
 // ===== play with a friend: the host runs the whole game, the guest sees a mirrored copy (own base on the left) and sends commands =====
-const MP={on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],lt:0,lastRx:0,snapT:0,bldT:0,pingT:0,dirty:true,wait:false,req:-1,cd:[0,0],reqT:0,asked:0,sn:0,rn:0,gap:.125,sentB:new Map(),winner:null,saveNE:null,lastS:{}};
+const MP={on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],lt:0,lastRx:0,snapT:0,bldT:0,pingT:0,dirty:true,wait:false,req:-1,cd:[0,0],reqT:0,asked:0,sn:0,rn:0,gap:.125,sentB:new Map(),winner:null,saveNE:null,lastS:{},co:false,go:false,dead:false,saveMODE:null,saveDiff:null,ff:false,slot:0,uid:'',uids:{},peers:{},lastBy:{},ffMode:null};
 const MPM=600; // start money for both players
-const EB=b=>b.side===1&&!MP.on; // the computer opponent's bonuses never apply to a human
+const EB=b=>b.side===1&&!MP.on&&!(MP.ff&&S.F&&S.F[b.f-1]&&S.F[b.f-1].human); // the computer opponent's bonuses never apply to a human
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
 // k: price growth per building of that type already standing; up: upkeep per second by level
 const TYPES={
   hq:{name:'Штаб',w:3,h:3,cost:300,hp:300,k:0,up:[0,0,0],d:'Потеряешь штаб — проиграешь'},
   factory:{name:'Завод',w:2,h:2,cost:160,hp:110,k:.4,up:[0,0,0],d:'Доход +3.5 / 5.5 / 8 в сек'},
-  gun:{name:'Зенитка',w:1,h:1,cost:110,hp:70,k:.18,up:[.2,.3,.4],d:'Очереди с упреждением по дронам и низким целям. При долгой стрельбе перегревается'},
+  gun:{name:'Зенитка',w:1,h:1,cost:110,hp:70,k:.18,up:[.2,.3,.4],d:'Очереди с упреждением по дронам и низким целям. При долгой стрельбе перегревается. Тесно стоящие зенитки мешают друг другу: при 2 соседях рядом (и по диагонали) −10% к дальности и скорострельности, за каждого следующего ещё −7%. У зенитки 3 уровня строже: соседи считаются в радиусе 2 клеток'},
   sam:{name:'ЗРК',w:2,h:2,cost:280,hp:100,k:.3,up:[.6,.8,1],d:'Перехватчики с наведением. Пакет ракет перезаряжается'},
   ew:{name:'РЭБ',w:1,h:1,cost:170,hp:60,k:.25,up:[.35,.45,.55],d:'Глушит дроны и сбивает их с курса'},
   radar:{name:'Радар',w:2,h:2,cost:220,hp:80,k:.45,up:[.4,.55,.7],d:'Дальность зениток и ЗРК +15/25/35%, у ЗРК ещё и точнее наведение'},
@@ -265,15 +301,23 @@ function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1
 let sr,terrain=[];
 const bg=document.createElement('canvas');
 function buildMap(){
-  ROWS=BAND*NE;WH=ROWS*CELL;mapNE=NE;mapKey=MP.on+'|'+MP.mir;sr=mulberry(7);
+  ROWS=RINGM()?2*BAND+6:BAND*NE;WH=ROWS*CELL;TR=RINGM()?ringTR():classicTR();if(TRSWAP&&RINGM()&&TR[TRSWAP]){const q=TR[0];TR[0]=TR[TRSWAP];TR[TRSWAP]=q}const VR=RINGM()&&NE===2?0:ROWS,VH=VR*CELL;mapNE=NE;mapKey=MP.on+'|'+MP.mir+'|'+ALLYM()+'|'+RINGM()+'|'+TRSWAP;sr=mulberry(7);
   terrain=[];for(let r=0;r<ROWS;r++){terrain.push(new Array(COLS).fill(0))}
 const riverC=r=>28+1.15*Math.sin(r*.42+.8);
-for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++)if(Math.abs(c+.5-riverC(r+.5))<1.1)terrain[r][c]=1;
-for(let i=0;i<120*NE;i++){const c=i<30*NE?PZ+Math.floor(sr()*(EZ-PZ)):Math.floor(sr()*COLS),r=Math.floor(sr()*ROWS),rr=r%BAND;
-  if(MP.on?zoneOf(c)!==-1&&rr>=1&&rr<=16:c>=3&&c<=20&&rr>=2&&rr<=15)continue;if(c>=EZ&&rr>=1&&rr<=16)continue;if(!terrain[r][c])terrain[r][c]=2}
+for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++)if(r<VR&&Math.abs(c+.5-riverC(r+.5))<1.1)terrain[r][c]=1;
+const rowR=c=>21+1.15*Math.sin(c*.42+.8);
+if(RINGM()&&NE===3)for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++)if(Math.abs(r+.5-rowR(c+.5))<1.1)terrain[r][c]=1;
+const Y3=RINGM()&&NE===2;
+const catm=P=>{const o=[];for(let i=0;i<P.length-1;i++){const p0=P[Math.max(0,i-1)],p1=P[i],p2=P[i+1],p3=P[Math.min(P.length-1,i+2)],n=Math.max(2,Math.ceil(Math.hypot(p2[0]-p1[0],p2[1]-p1[1])/.3));
+  for(let k=0;k<n;k++){const t=k/n,t2=t*t,t3=t2*t,f=j=>.5*(2*p1[j]+(-p0[j]+p2[j])*t+(2*p0[j]-5*p1[j]+4*p2[j]-p3[j])*t2+(-p0[j]+3*p1[j]-3*p2[j]+p3[j])*t3);o.push([f(0),f(1)])}}o.push(P[P.length-1]);return o};
+const LA=[[28,21],[22,21.5],[16,21],[11,19.5],[8,16],[6.5,12]],YP=Y3?[catm(LA),catm(LA.map(q=>[56-q[0],q[1]])),catm([[28,21],[27.5,26],[28.5,31],[28,36],[28,43]])]:[],YL=Y3?[{x:5.5,y:7,rx:5,ry:5.5},{x:50.5,y:7,rx:5,ry:5.5}]:[];
+if(Y3)for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++){let d=1e9;for(const P of YP)for(const q of P){const h=Math.hypot(c+.5-q[0],r+.5-q[1]);if(h<d)d=h}
+  if(d<1.1||YL.some(L=>((c+.5-L.x)/(L.rx+.6))**2+((r+.5-L.y)/(L.ry+.6))**2<1))terrain[r][c]=1}
+for(let i=0;i<120*NE;i++){const c=i<30*NE&&!RINGM()?PZ+Math.floor(sr()*(EZ-PZ)):Math.floor(sr()*COLS),r=Math.floor(sr()*ROWS),rr=r%BAND;
+  if(RINGM()?ringBlock(c,r):(MP.on?zoneOf(c)!==-1&&rr>=1&&rr<=16:c>=3&&c<=20&&rr>=2&&rr<=15))continue;if(!RINGM()&&c>=EZ&&rr>=1&&rr<=16)continue;if(!terrain[r][c])terrain[r][c]=2}
 if(MP.mir)for(const row of terrain)row.reverse();
 const rc=MP.mir?r=>COLS-riverC(r):riverC;
-const BGS=NE===1?2:NE===2?1.5:1; // keep the backdrop canvas within mobile size limits
+const BGS=RINGM()?1.5:NE===1?2:NE===2?1.5:1; // keep the backdrop canvas within mobile size limits
   bg.width=Math.round(WW*BGS);bg.height=Math.round(WH*BGS);
   const g=bg.getContext('2d');g.setTransform(BGS,0,0,BGS,0,0);
   // ---- ground: smooth noise-based earth tones, then a patchwork of fields, scrub, roads, a river with banks and a bridge, trees
@@ -292,7 +336,7 @@ const BGS=NE===1?2:NE===2?1.5:1; // keep the backdrop canvas within mobile size 
   // fields: softly tinted parcels with barely visible crop rows
   const FT=['77,92,48','60,84,52','96,90,54','64,74,42','44,66,52','88,78,50'];
   for(let i=0;i<46*NE;i++){const w=3+Math.floor(sr()*5),hh=2+Math.floor(sr()*4),c=Math.floor(sr()*(COLS-w)),r=Math.floor(sr()*(ROWS-hh));
-    if(c+w>PZ&&c<EZ)continue;const x=c*CELL,y=r*CELL,W=w*CELL,H=hh*CELL,col=FT[Math.floor(sr()*FT.length)];
+    if(!RINGM()&&c+w>PZ&&c<EZ)continue;const x=c*CELL,y=r*CELL,W=w*CELL,H=hh*CELL,col=FT[Math.floor(sr()*FT.length)];
     g.fillStyle=`rgba(${col},${.13+sr()*.12})`;g.fillRect(x,y,W,H);
     g.save();g.beginPath();g.rect(x,y,W,H);g.clip();g.strokeStyle=`rgba(0,0,0,${.025+sr()*.02})`;g.lineWidth=1.2;const vert=sr()<.5,st=5+sr()*3;
     g.beginPath();if(vert)for(let k=0;k<W;k+=st){g.moveTo(x+k,y);g.lineTo(x+k,y+H)}else for(let k=0;k<H;k+=st){g.moveTo(x,y+k);g.lineTo(x+W,y+k)}g.stroke();g.restore();
@@ -303,18 +347,25 @@ const BGS=NE===1?2:NE===2?1.5:1; // keep the backdrop canvas within mobile size 
     else if(t<.85){g.fillStyle=`rgba(120,120,112,${.12+sr()*.14})`;g.beginPath();g.ellipse(x,y,1+sr()*2.2,.8+sr()*1.4,sr()*3,0,7);g.fill()}
     else{g.fillStyle='rgba(98,84,56,.14)';g.beginPath();g.ellipse(x,y,6+sr()*14,4+sr()*8,sr()*3,0,7);g.fill()}}
   // side tints and the barren no-man's land around the river, with old craters
-  g.fillStyle='rgba(111,211,255,.025)';g.fillRect(0,0,PZ*CELL,WH);
-  g.fillStyle='rgba(255,80,60,.035)';g.fillRect(EZ*CELL,0,WW-EZ*CELL,WH);
-  {const nx=PZ*CELL,nw=(EZ-PZ)*CELL,gr=g.createLinearGradient(nx,0,nx+nw,0);gr.addColorStop(0,'rgba(92,78,52,0)');gr.addColorStop(.25,'rgba(92,78,52,.30)');gr.addColorStop(.75,'rgba(92,78,52,.30)');gr.addColorStop(1,'rgba(92,78,52,0)');g.fillStyle=gr;g.fillRect(nx,0,nw,WH);
+  if(RINGM())TR.forEach((t,k)=>{g.fillStyle=k?'rgba(255,80,60,.035)':'rgba(111,211,255,.025)';g.fillRect(t.c0*CELL,t.r0*CELL,(t.c1-t.c0)*CELL,(t.r1-t.r0)*CELL)});
+  else{g.fillStyle='rgba(111,211,255,.025)';g.fillRect(0,0,PZ*CELL,WH);
+  g.fillStyle='rgba(255,80,60,.035)';g.fillRect(EZ*CELL,0,WW-EZ*CELL,WH)}
+  if(!RINGM()){const nx=PZ*CELL,nw=(EZ-PZ)*CELL,gr=g.createLinearGradient(nx,0,nx+nw,0);gr.addColorStop(0,'rgba(92,78,52,0)');gr.addColorStop(.25,'rgba(92,78,52,.30)');gr.addColorStop(.75,'rgba(92,78,52,.30)');gr.addColorStop(1,'rgba(92,78,52,0)');g.fillStyle=gr;g.fillRect(nx,0,nw,WH);
     for(let i=0;i<26*NE;i++){const x=nx+sr()*nw,y=sr()*WH,r=5+sr()*12,cg=g.createRadialGradient(x,y,0,x,y,r);cg.addColorStop(0,'rgba(8,8,8,.5)');cg.addColorStop(.7,'rgba(20,16,10,.28)');cg.addColorStop(.85,'rgba(120,100,70,.18)');cg.addColorStop(1,'rgba(120,100,70,0)');g.fillStyle=cg;g.beginPath();g.arc(x,y,r,0,7);g.fill()}}
   // river: wet bank, sand, shallows and deeper channel (the water body matches the cells you cannot build on)
-  const riverPath=hw=>{g.beginPath();for(let y=0;y<=WH;y+=8){const x=rc(y/CELL)*CELL;y?g.lineTo(x-hw,y):g.moveTo(x-hw,y)}for(let y=WH;y>=0;y-=8)g.lineTo(rc(y/CELL)*CELL+hw,y);g.closePath()};
-  for(const[hw,col]of[[64,'rgba(20,24,18,.35)'],[56,'#3a3b2d'],[50,'#51503a'],[45,'#2c4a57'],[37,'#1f4560'],[26,'#183a57'],[13,'#12304b']]){riverPath(hw);g.fillStyle=col;g.fill()}
+  const riverPath=hw=>{g.beginPath();for(let y=0;y<=VH;y+=8){const x=rc(y/CELL)*CELL;y?g.lineTo(x-hw,y):g.moveTo(x-hw,y)}for(let y=VH;y>=0;y-=8)g.lineTo(rc(y/CELL)*CELL+hw,y);g.closePath()};
+  const yDraw=(hw,col)=>{g.save();g.strokeStyle=col;g.fillStyle=col;g.lineWidth=hw*2;g.lineJoin='round';g.lineCap='round';
+    for(const P of YP){g.beginPath();P.forEach((q,i)=>i?g.lineTo(q[0]*CELL,q[1]*CELL):g.moveTo(q[0]*CELL,q[1]*CELL));g.stroke()}
+    for(const L of YL){g.beginPath();g.ellipse(L.x*CELL,L.y*CELL,L.rx*CELL+hw-13,L.ry*CELL+hw-13,0,0,7);g.fill()}g.restore()};
+  const hp=hw=>{g.beginPath();for(let x=0;x<=WW;x+=8){const y=rowR(x/CELL)*CELL;x?g.lineTo(x,y-hw):g.moveTo(x,y-hw)}for(let x=WW;x>=0;x-=8)g.lineTo(x,rowR(x/CELL)*CELL+hw);g.closePath()};
+  for(const[hw,col]of[[64,'rgba(20,24,18,.35)'],[56,'#3a3b2d'],[50,'#51503a'],[45,'#2c4a57'],[37,'#1f4560'],[26,'#183a57'],[13,'#12304b']]){g.fillStyle=col;riverPath(hw);g.fill();if(RINGM()&&NE===3){hp(hw);g.fill()}if(Y3)yDraw(hw,col)}
   g.lineCap='round';
-  for(let k=-30;k<=30;k+=10){g.strokeStyle=`rgba(150,205,235,${k%20?.05:.08})`;g.lineWidth=1;g.beginPath();for(let y=0;y<=WH;y+=10){const x=rc(y/CELL)*CELL+k+Math.sin(y*.05+k)*2.4;y?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}
-  for(let i=0;i<60*NE;i++){const y=sr()*WH,x=rc(y/CELL)*CELL+(sr()-.5)*70;g.strokeStyle=`rgba(190,225,245,${.10+sr()*.12})`;g.lineWidth=1;g.beginPath();g.moveTo(x,y);g.lineTo(x+4+sr()*8,y+sr()*2);g.stroke()}
-  for(let i=0;i<70*NE;i++){const y=sr()*WH,x=rc(y/CELL)*CELL+(sr()<.5?-1:1)*(48+sr()*10);g.strokeStyle=`rgba(${sr()<.5?'30,52,30':'50,70,40'},.7)`;g.lineWidth=1.3;g.beginPath();g.moveTo(x,y);g.lineTo(x+(sr()-.5)*3,y-4-sr()*5);g.stroke()}
+  for(let k=-30;k<=30;k+=10){g.strokeStyle=`rgba(150,205,235,${k%20?.05:.08})`;g.lineWidth=1;g.beginPath();for(let y=0;y<=VH;y+=10){const x=rc(y/CELL)*CELL+k+Math.sin(y*.05+k)*2.4;y?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}
+  for(let i=0;i<(VR?60*NE:0);i++){const y=sr()*VH,x=rc(y/CELL)*CELL+(sr()-.5)*70;g.strokeStyle=`rgba(190,225,245,${.10+sr()*.12})`;g.lineWidth=1;g.beginPath();g.moveTo(x,y);g.lineTo(x+4+sr()*8,y+sr()*2);g.stroke()}
+  for(let i=0;i<(VR?70*NE:0);i++){const y=sr()*VH,x=rc(y/CELL)*CELL+(sr()<.5?-1:1)*(48+sr()*10);g.strokeStyle=`rgba(${sr()<.5?'30,52,30':'50,70,40'},.7)`;g.lineWidth=1.3;g.beginPath();g.moveTo(x,y);g.lineTo(x+(sr()-.5)*3,y-4-sr()*5);g.stroke()}
   g.lineCap='butt';
+  if(RINGM()&&NE===3){ // the second river, across the middle
+    g.lineCap='round';for(let k=-30;k<=30;k+=10){g.strokeStyle=`rgba(150,205,235,${k%20?.05:.08})`;g.lineWidth=1;g.beginPath();for(let x=0;x<=WW;x+=10){const y=rowR(x/CELL)*CELL+k+Math.sin(x*.05+k)*2.4;x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}g.lineCap='butt'}
   // trees seen from above: lumpy broadleaf crowns with leaf texture and light from the upper left, and star-shaped conifers
   const broad=(x,y,s)=>{const n=5+Math.floor(sr()*3),L=[];for(let i=0;i<n;i++){const a=i/n*6.283+sr()*.6,d=s*(.35+sr()*.2);L.push([x+Math.cos(a)*d,y+Math.sin(a)*d,s*(.5+sr()*.2)])}L.push([x,y,s*.62]);
     const pal=[['#102616','#1a3a22','#2c5232'],['#14301b','#21472a','#38623a'],['#1b3318','#2f4d22','#4a6a30'],['#112a1d','#1d4030','#31593f']][Math.floor(sr()*4)];
@@ -333,13 +384,16 @@ const BGS=NE===1?2:NE===2?1.5:1; // keep the backdrop canvas within mobile size 
   {const vg=g.createRadialGradient(WW/2,WH/2,Math.min(WW,WH)*.25,WW/2,WH/2,Math.max(WW,WH)*.75);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.32)');g.fillStyle=vg;g.fillRect(0,0,WW,WH)}
   for(let i=0;i<5000*NE;i++){g.fillStyle=sr()<.5?'rgba(255,255,255,.035)':'rgba(0,0,0,.06)';g.fillRect(sr()*WW,sr()*WH,1.2,1.2)}
   g.lineWidth=1;
+  if(RINGM())ringLines(g);else{
   for(let c=0;c<=COLS;c++){if(c>PZ&&c<EZ)continue;g.strokeStyle=c<=PZ?'rgba(160,190,220,.07)':'rgba(255,160,150,.04)';g.beginPath();g.moveTo(c*CELL,0);g.lineTo(c*CELL,WH);g.stroke()}
   for(let r=0;r<=ROWS;r++){g.strokeStyle='rgba(160,190,220,.07)';g.beginPath();g.moveTo(0,r*CELL);g.lineTo(PZ*CELL,r*CELL);g.stroke();
     g.strokeStyle='rgba(255,160,150,.04)';g.beginPath();g.moveTo(EZ*CELL,r*CELL);g.lineTo(WW,r*CELL);g.stroke()}
   g.lineWidth=2;g.setLineDash([12,8]);
   g.strokeStyle='rgba(111,211,255,.5)';g.beginPath();g.moveTo(PZ*CELL,0);g.lineTo(PZ*CELL,WH);g.stroke();
   g.strokeStyle='rgba(255,90,78,.5)';g.beginPath();g.moveTo(EZ*CELL,0);g.lineTo(EZ*CELL,WH);g.stroke();
-  g.strokeStyle='rgba(255,90,78,.38)';for(let k=1;k<NE;k++){g.beginPath();g.moveTo(EZ*CELL,k*BAND*CELL);g.lineTo(WW,k*BAND*CELL);g.stroke()}g.setLineDash([]);
+  g.strokeStyle='rgba(255,90,78,.38)';for(let k=1;k<NE;k++){g.beginPath();g.moveTo(EZ*CELL,k*BAND*CELL);g.lineTo(WW,k*BAND*CELL);g.stroke()}
+  if(ALLYM()){g.strokeStyle='rgba(122,208,138,.5)';g.beginPath();g.moveTo(0,BAND*CELL);g.lineTo(PZ*CELL,BAND*CELL);g.stroke()}}
+  g.setLineDash([]);
 }
 
 // ===== state =====
@@ -352,43 +406,52 @@ const DIFF={
   insane:{name:'Безумная',wave:1.8,eco:1.6,ad:1.5,money:350,pause:14,d:'Массированные удары с первых волн и очень плотная ПВО.'}};
 let diff='normal';try{const v=localStorage.getItem('skyshield-diff');if(DIFF[v])diff=v}catch(e){}
 const D=()=>DIFF[diff];
-const RK=k=>{k=k||diff;return NE>1?k+'_'+NE:k}; // record key
+const RK=k=>{k=k||diff;return MODE!=='classic'&&!MP.on?k+'_'+MODE:NE>1?k+'_'+NE:k}; // record key
 function newGame(){
-  stopSiren();
-  if(mapNE!==NE||mapKey!==MP.on+'|'+MP.mir)buildMap();
+  stopSiren();FFAF=!MP.on&&MODES[MODE].ffa;AL=false;VIC=0;
+  if(mapNE!==NE||mapKey!==MP.on+'|'+MP.mir+'|'+ALLYM()+'|'+RINGM()+'|'+TRSWAP)buildMap();
   S={money:MP.on?MPM:D().money+200*(NE-1),wave:0,phase:'build',timer:PAUSE()+8,b:[],e:[],p:[],fx:[],craters:[],q:[],lq:[],kills:0,razed:0,prio:null,prios:[],prio1s:[],
      speed:1,paused:false,over:false,started:false,t:0,shake:0,msg:null,waveInfo:null,broke:false,grid:terrain.map(r=>r.map(v=>v?-1:0)),
-     F:Array.from({length:NE},(_,i)=>({id:i+1,em:300,elf:0,lost:[],aiT:2+i*.37,dead:false,einc0:1}))};
+     F:Array.from({length:NE},(_,i)=>({id:i+1,em:300,elf:0,lost:[],aiT:2+i*.37,dead:false,einc0:1,human:false}))};
+  if(ALLYM())S.A={em:300,lost:[],aiT:3,sT:25,dead:false};
   if(MP.on){S.money1=MPM;S.phase='battle';S.kills1=0;S.razed1=0;S.prio1=null;S.broke1=false}
-  if(MP.role!=='guest'){genPlayerBase();
-    if(MP.on)genPlayerBase(1);else for(const F of S.F){CF=F.id;try{genEnemyBase()}finally{CF=null}F.einc0=grossIncF(F.id)||1}}
+  if(MP.role!=='guest'){genPlayerBase();if(ALLYM()){AL=true;try{genPlayerBase()}finally{AL=false}}
+    if(MP.on)genPlayerBase(1);else for(const F of S.F){if(FFH.has(F.id)){F.human=true;F.em=S.money;genHumanBase(F)}else{CF=F.id;try{genEnemyBase()}finally{CF=null}}F.einc0=grossIncF(F.id)||1}}
   closeMenu();try{placeUI()}catch(e){}
   try{if(SND.ctx&&SND.ctx.state==='suspended')SND.ctx.resume()}catch(e){}
 }
 const T=b=>TYPES[b.type];
 function maxHp(b){return Math.round(T(b).hp*(1+.3*(b.lvl-1))*(EB(b)?EHP[b.type]||1:1))}
 function place(type,c,r,side=0){if(S.god&&side===1)S.godUsed=true;
-  const t=TYPES[type],b={id:++uid,type,side,f:side?bandOf(r):0,c,r,w:t.w,h:t.h,lvl:1,cd:0,ang:side?Math.PI:-Math.PI/2,spent:0,hitT:-99,cx:(c+t.w/2)*CELL,cy:(r+t.h/2)*CELL};
+  const t=TYPES[type],b={id:++uid,type,side,f:side?facOf(c,r):0,c,r,w:t.w,h:t.h,lvl:1,cd:0,ang:side?Math.PI:-Math.PI/2,spent:0,hitT:-99,cx:(c+t.w/2)*CELL,cy:(r+t.h/2)*CELL};
+  if(!side&&AL){b.ally=true;b.f=-1}
   b.hp=maxHp(b);if(type==='sam'){b.ammo=4;b.rl=0}if(MUN[type]||(side&&type==='airfield')){b.ammo=side&&!MP.on?stats(b).cap:0;b.rl=0}
   S.b.push(b);for(let y=r;y<r+t.h;y++)for(let x=c;x<c+t.w;x++)S.grid[y][x]=b.id;
   return b;
 }
 function removeB(b){S.b=S.b.filter(x=>x!==b);for(let y=b.r;y<b.r+b.h;y++)for(let x=b.c;x<b.c+b.w;x++)S.grid[y][x]=0}
-const countOf=(t,s=0)=>S.b.filter(b=>b.type===t&&b.side===s).length;
+const countOf=(t,s=0)=>S.b.filter(b=>b.type===t&&b.side===s&&!!b.ally===AL).length;
 // against a coalition you need more buildings, so prices climb slower with each one
 const price=(t,s=0)=>Math.round(TYPES[t].cost*(1+TYPES[t].k*[1,1,.6,.45][NE]*countOf(t,s))/5)*5;
 function fits(type,c,r,side=0){const t=TYPES[type];if(c<0||r<0||c+t.w>COLS||r+t.h>ROWS)return false;
-  if(side===1){const f=bandOf(r);if(bandOf(r+t.h-1)!==f||(CF&&f!==CF))return false}
-  for(let y=r;y<r+t.h;y++)for(let x=c;x<c+t.w;x++)if(S.grid[y][x]!==0||zoneOf(x)!==side)return false;return true}
+  if(side===1){const f=facOf(c,r);if(facOf(c+t.w-1,r+t.h-1)!==f||(CF&&f!==CF))return false}
+  if(side===0&&ALLYM()){const lb=(AL!==COG())?1:0;if(r<lb*BAND||r+t.h>(lb+1)*BAND)return false}
+  for(let y=r;y<r+t.h;y++)for(let x=c;x<c+t.w;x++)if(S.grid[y][x]!==0||sideAt(x,y)!==side)return false;return true}
 function findFit(type,c,r,side=0){const t=TYPES[type];
   for(let dr=0;dr<t.h;dr++)for(let dc=0;dc<t.w;dc++)if(fits(type,c-dc,r-dr,side))return{c:c-dc,r:r-dr};return null}
 const radarLvl=(s=0)=>S.b.reduce((m,b)=>b.type==='radar'&&b.side===s?Math.max(m,b.lvl):m,0);
 const radarMul=(s=0)=>1+[0,.15,.25,.35][radarLvl(s)];
 const decoysKnown=()=>radarLvl(0)>=2;
+// crowding: other guns of the same owner within 1 cell (diagonals too) weaken a gun. 2 neighbours -10% range and fire rate, each further one -7% more.
+// level-3 guns are stricter: radius 2 cells (same -10% from 2 neighbours); the total is capped at -75%
+function gunPen(b){const now=performance.now();if(b._pt&&now-b._pt<250)return b._pv;
+  const L3=b.lvl>=3,R=L3?2:1,m=2;let n=0;for(const g of S.b){if(g===b||g.type!=='gun'||g.side!==b.side||!!g.ally!==!!b.ally||g.f!==b.f)continue;if(Math.abs(g.c-b.c)<=R&&Math.abs(g.r-b.r)<=R)n++}
+  b._pt=now;b._pv=n>=m?Math.min(.75,.1+.07*(n-m)):0;b._pn=n;return b._pv}
+const crowdTxt=b=>b.type==='gun'&&gunPen(b)>0?`теснота (${b._pn} соседей): −${Math.round(gunPen(b)*100)}% к дальности и скорострельности`:'';
 function stats(b){
   const L=b.lvl-1,m=radarMul(b.side||0);
   switch(b.type){
-    case 'gun':return{range:[175,200,230][L]*m,rate:[.2,.15,.11][L]*(EB(b)?1.1:1),dmg:[1,1.3,1.7][L],heatCap:[18,22.5,27][L],cool:[2.5,3,3.6][L]};
+    case 'gun':{const cp=1-gunPen(b);return{range:[175,200,230][L]*m*cp,rate:[.2,.15,.11][L]*(EB(b)?1.1:1)/cp,dmg:[1,1.3,1.7][L],heatCap:[18,22.5,27][L],cool:[2.5,3,3.6][L]}}
     case 'sam':return{range:[270,315,360][L]*m,rate:.9,reload:[4.3,3.6,2.9][L]*(EB(b)?1.05:1),mag:[4,5,6][L],dmg:[3,4,5][L]};
     case 'ew':return{range:[130,155,185][L],chance:[.18,.26,.35][L]};
     case 'factory':return{inc:[3.5,5.5,8][L]};
@@ -404,41 +467,42 @@ function stats(b){
 }
 const ERL=.45; // enemy launchers reload faster than yours, but hold the same number of munitions
 const grossIncF=f=>S.b.reduce((a,b)=>b.f===f?a+(stats(b).inc||0):a,0);
-const grossInc=(s=0)=>S.b.reduce((a,b)=>b.side===s?a+(stats(b).inc||0):a,0);
-const upkeep=(s=0)=>s&&!MP.on?0:S.b.reduce((a,b)=>b.side===s?a+T(b).up[b.lvl-1]:a,0);
+const grossInc=(s=0)=>S.b.reduce((a,b)=>b.side===s&&!!b.ally===AL?a+(stats(b).inc||0):a,0);
+const upkeep=(s=0)=>s&&!MP.on?0:S.b.reduce((a,b)=>b.side===s&&!!b.ally===AL?a+T(b).up[b.lvl-1]:a,0);
 const netInc=(s=0)=>grossInc(s)-upkeep(s);
 const upCost=b=>Math.round(T(b).cost*.8*b.lvl);
 const repCost=b=>Math.ceil((maxHp(b)-b.hp)*.8);
 const fmt=v=>(Math.round(v*10)/10).toString();
-function arsenal(t,s=0){let ready=0,cap=0;for(const b of S.b)if(b.side===s&&b.type===t){ready+=b.ammo;cap+=stats(b).cap}return{ready,cap}}
+function arsenal(t,s=0){let ready=0,cap=0;for(const b of S.b)if(b.side===s&&!!b.ally===AL&&b.type===t){ready+=b.ammo;cap+=stats(b).cap}return{ready,cap}}
 function enemyLaunchers(){const o={};for(const b of S.b)if(b.side===1&&SRCNOTE[b.type])o[b.type]=(o[b.type]||0)+1;return o}
 function nearestBF(x,y,f){if(f==null)return null;let r=null,d=1e9;for(const b of S.b){if(b.side!==1||b.f!==f)continue;const k=hyp(b.cx-x,b.cy-y);if(k<d){d=k;r=b}}return r}
-function nearestB(x,y,side){let r=null,d=1e9;for(const b of S.b){if(b.side!==side)continue;const k=hyp(b.cx-x,b.cy-y);if(k<d){d=k;r=b}}return r}
+function nearestB(x,y,side){let r=null,d=1e9;for(const b of S.b){if(side===0?!vb(b):b.side!==side)continue;const k=hyp(b.cx-x,b.cy-y);if(k<d){d=k;r=b}}return r}
 
 // random enemy base with a doctrine: HQ and factories in the rear, launch sites forward, air defence covering what matters
 function roomy(type,c,r){const t=TYPES[type];for(let y=r-1;y<=r+t.h;y++)for(let x=c-1;x<=c+t.w;x++){if(y<0||y>=ROWS||x<0||x>=COLS)continue;if(S.grid[y][x]>0)return false}return true}
 function eSpot(type,cmin,cmax,anchors,rad){const t=TYPES[type];
   for(let i=0;i<300;i++){let c,r;
     if(anchors&&anchors.length){const a=anchors[Math.floor(Math.random()*anchors.length)];c=Math.round(a.cx/CELL-t.w/2+rnd(-rad,rad));r=Math.round(a.cy/CELL-t.h/2+rnd(-rad,rad))}
-    else{const r0=CF?(CF-1)*BAND:0,r1=CF?CF*BAND:ROWS;c=Math.floor(rnd(cmin,cmax-t.w+1));r=Math.floor(rnd(r0+1,r1-t.h))}
+    else{const T=TR[CF||1],r0=CF?T.r0:0,r1=CF?T.r1:ROWS,[lo,hi]=ER(cmin,cmax,T);c=Math.floor(rnd(lo,hi-t.w+1));r=Math.floor(rnd(r0+1,r1-t.h))}
     if(fits(type,c,r,1)&&(i>200||roomy(type,c,r)))return{c,r}}
   return null}
-function eBuild(type,cmin,cmax,anchors,rad){const s=eSpot(type,cmin,cmax,anchors,rad)||eSpot(type,EZ,COLS);return s?place(type,s.c,s.r,1):null}
+function eBuild(type,cmin,cmax,anchors,rad){const s=eSpot(type,cmin,cmax,anchors,rad)||eSpot(type,0,24);return s?place(type,s.c,s.r,1):null}
 // your starting base lands somewhere random on your side: HQ, a factory behind it, two guns in front
 function genPlayerBase(side=0){
   const dir=side?-1:1,mc=c=>side?COLS-c-3:c;
-  let hq=null;for(let i=0;i<400&&!hq;i++){const c=mc(Math.floor(rnd(2,PZ-6))),r=Math.floor(rnd(1,ROWS-4));if(fits('hq',c,r,side)&&roomy('hq',c,r))hq=place('hq',c,r,side)}
-  if(!hq)hq=place('hq',mc(8),7,side);
+  const T0=RINGM()&&!side?TR[0]:null,cb=T0?T0.c0:0,rb=T0?T0.r0:ALLYM()&&AL?BAND:0,rh=T0?T0.r1-T0.r0:ALLYM()?BAND:ROWS; // your rows (the ally gets the lower half in 2x2)
+  let hq=null;for(let i=0;i<400&&!hq;i++){const c=mc(Math.floor(rnd(2,PZ-6)))+cb,r=Math.floor(rnd(rb+1,rb+rh-4));if(fits('hq',c,r,side)&&roomy('hq',c,r))hq=place('hq',c,r,side)}
+  if(!hq)hq=place('hq',mc(8)+cb,rb+7,side);
   const near=(type,dx0,dx1)=>{const t=TYPES[type];for(let i=0;i<300;i++){const c=Math.round(hq.cx/CELL+dir*rnd(dx0,dx1)-t.w/2),r=Math.round(hq.cy/CELL+rnd(-3,3)-t.h/2);
     if(fits(type,c,r,side)&&(i>200||roomy(type,c,r)))return place(type,c,r,side)}return null};
   near('factory',-4,-1)||near('factory',-4,4);near('gun',1,5);near('gun',1,5);
-  if(!side)try{CAM.user=false;resize()}catch(e){}
+  if(!side&&!AL)try{CAM.user=false;resize()}catch(e){}
 }
 function genEnemyBase(){
-  const hq=eBuild('hq',45,55);
-  for(let i=0;i<3;i++)eBuild('factory',42,56,[hq],6);
-  const L=[eBuild('dlaunch',EZ+1,42),D().ad>=1?eBuild('dlaunch',EZ+1,42):null,D().ad>1.2?eBuild('dlaunch',EZ+1,42):null,eBuild('mlaunch',EZ+1,42),eBuild('blaunch',37,47)];
-  eBuild('airfield',44,56,[hq],7);eBuild('radar',39,50);
+  const hq=eBuild('hq',13,23);
+  for(let i=0;i<3;i++)eBuild('factory',10,24,[hq],6);
+  const L=[eBuild('dlaunch',1,10),D().ad>=1?eBuild('dlaunch',1,10):null,D().ad>1.2?eBuild('dlaunch',1,10):null,eBuild('mlaunch',1,10),eBuild('blaunch',5,15)];
+  eBuild('airfield',12,24,[hq],7);eBuild('radar',7,18);
   const ad0=['sam','gun','gun','gun','sam','gun','gun','gun','sam','gun'].slice(0,Math.round(7*D().ad*ADN()));for(const t of ad0)adBuild(t);
 }
 // air defence placement: try many free spots and take the one that protects the most value that is still poorly covered.
@@ -446,13 +510,18 @@ function genEnemyBase(){
 const ADR={gun:180,sam:330,ew:150};
 const ADVAL={hq:6,factory:3.5,dlaunch:3,jlaunch:3,mlaunch:3,blaunch:3,airfield:3,sam:3,radar:2.5,ew:1.5,gun:1};
 function adSpot(t){const T0=TYPES[t],R0=ADR[t];let best=null,bs=-1;
-  const prot=S.b.filter(b=>mineF(b)&&!(t==='gun'&&b.type==='gun')),same=S.b.filter(b=>mineF(b)&&b.type===t),r0=CF?(CF-1)*BAND:0,r1=CF?CF*BAND:ROWS;
-  for(let i=0;i<160;i++){const c=Math.floor(rnd(EZ,COLS-T0.w+1)),r=Math.floor(rnd(r0,r1-T0.h+1));if(!fits(t,c,r,1))continue;
+  const prot=S.b.filter(b=>mineF(b)&&!(t==='gun'&&b.type==='gun')),same=S.b.filter(b=>mineF(b)&&b.type===t),r0=CF?TR[CF].r0:0,r1=CF?TR[CF].r1:ROWS,TT=TR[CF||1];
+  let thrB=null;
+  if(RINGM()&&CF&&S.F[CF-1]){const me=TR[CF],mx=(me.c0+me.c1)/2*CELL,my=(me.r0+me.r1)/2*CELL,th=S.F[CF-1].thr||{},dirs=[];let tot=0;
+    for(let a=0;a<TR.length;a++){if(a===CF||(a>0&&S.F[a-1].dead))continue;const o=TR[a],w=1+(th[a]||0)*.4,dx=(o.c0+o.c1)/2*CELL-mx,dy=(o.r0+o.r1)/2*CELL-my,l=Math.hypot(dx,dy)||1;tot+=w;dirs.push({x:dx/l,y:dy/l,w})}
+    thrB={mx,my,dirs,tot}}
+  for(let i=0;i<160;i++){const c=Math.floor(rnd(TT.c0,TT.c1-T0.w+1)),r=Math.floor(rnd(r0,r1-T0.h+1));if(!fits(t,c,r,1))continue;
     const x=(c+T0.w/2)*CELL,y=(r+T0.h/2)*CELL;let sc=0;
     for(const b of prot){const d=hyp(b.cx-x,b.cy-y);if(d>R0*.8)continue;
       let cov=0;for(const a of same)if(hyp(a.cx-b.cx,a.cy-b.cy)<R0*.8)cov++;
       sc+=(ADVAL[b.type]||1)*(S.t-b.hitT<60?2:1)/Math.pow(1+cov,1.6)*(1-d/(R0*1.6))}
-    sc*=1+(COLS-c)/COLS*.35;
+    sc*=RINGM()?1:1+(COLS-c)/COLS*.35;
+    if(thrB){const x2=x-thrB.mx,y2=y-thrB.my,l=Math.hypot(x2,y2)||1;let bo=0;for(const d of thrB.dirs)bo+=d.w/thrB.tot*Math.max(0,(x2*d.x+y2*d.y)/l);sc*=1+.9*bo}
     if(sc>bs){bs=sc;best={c,r}}}
   return best}
 function adBuild(t){const s=adSpot(t);return s?place(t,s.c,s.r,1):null}
@@ -465,13 +534,14 @@ function eAnchors(t){
 // ===== enemy AI: income, repairs, rebuilding lost sites, growing air defence =====
 function enemyAI(dt){for(const F of S.F)if(!F.dead){CF=F.id;try{factionAI(F,dt)}finally{CF=null}}}
 function factionAI(F,dt){
+  if(F.human){F.em+=grossIncF(F.id)*dt*D().eco;return} // a person plays this one: it only earns
   const gi=grossIncF(F.id),cnt=t=>S.b.filter(b=>b.f===F.id&&b.side===1&&b.type===t).length;
   F.em+=gi*dt*D().eco;F.elf+=gi*dt*.6*D().eco; // separate fund the enemy spends only on new launch sites
   for(const b of S.b){if(b.side!==1||b.f!==F.id||S.t-b.hitT<8)continue;const mh=maxHp(b);
     if(b.hp<mh&&F.em>1){const r=Math.min(mh-b.hp,(2+S.wave*.15)*dt);b.hp+=r;F.em-=r*.4}}
   F.aiT-=dt;if(F.aiT>0)return;F.aiT=1.5;
   for(const L of F.lost){if(S.t<L.t)continue;const isAD=!!ADR[L.type];if(isAD&&S.t<(F.adT||0))continue;const c=TYPES[L.type].cost*(isAD?1:.8);if(F.em<c)continue;
-    const sp=fits(L.type,L.c,L.r,1)?{c:L.c,r:L.r}:eSpot(L.type,EZ,COLS,[{cx:(L.c+1)*CELL,cy:(L.r+1)*CELL}],3);
+    const sp=fits(L.type,L.c,L.r,1)?{c:L.c,r:L.r}:eSpot(L.type,0,24,[{cx:(L.c+1)*CELL,cy:(L.r+1)*CELL}],3);
     if(sp){F.em-=c;const b=place(L.type,sp.c,sp.r,1);b.lvl=L.lvl;b.hp=maxHp(b);L.done=true;
       if(isAD){F.adT=S.t+25/D().eco;break} // air defence comes back one site at a time
       flash(`${fname(F.id)} восстановил: ${T(b).name}`)}}
@@ -482,17 +552,63 @@ function factionAI(F,dt){
   // air defence first; then the launch site type that is furthest below its target, so every kind gets built
   const have=t=>cnt(t)+F.lost.filter(L=>L.type===t).length;
   const ls=Object.keys(want).filter(t=>SRCNOTE[t]&&want[t]&&have(t)<want[t]).sort((x,y)=>have(x)/want[x]-have(y)/want[y]);
-  if(ls.length){const t=ls[0],c=TYPES[t].cost*.6;if(F.elf>=c){const sp=eSpot(t,EZ+1,46);if(sp){F.elf-=c;place(t,sp.c,sp.r,1)}}}
+  if(ls.length){const t=ls[0],c=TYPES[t].cost*.6;if(F.elf>=c){const sp=eSpot(t,1,14);if(sp){F.elf-=c;place(t,sp.c,sp.r,1)}}}
   const ord=Object.keys(want).filter(t=>!SRCNOTE[t]);
   for(const t of ord){
     if(have(t)>=want[t])continue;
     const c=TYPES[t].cost;if(F.em<c)break
-    const sp=ADR[t]?adSpot(t):eSpot(t,EZ,COLS,eAnchors(t),6);if(sp){F.em-=c;place(t,sp.c,sp.r,1);break}
+    const sp=ADR[t]?adSpot(t):eSpot(t,0,24,eAnchors(t),6);if(sp){F.em-=c;place(t,sp.c,sp.r,1);break}
   }
   const adOk=['gun','sam'].every(t=>have(t)>=want[t]);
   if(w>=3&&adOk&&F.em>300){const cap=Math.min(3,1+Math.floor(w/3)),all=S.b.filter(b=>b.side===1&&b.f===F.id&&b.lvl<cap&&b.type!=='airfield'),ad=all.filter(b=>ADR[b.type]),cand=ad.length?ad:all;
     if(cand.length){const b=cand[Math.floor(Math.random()*cand.length)],uc=upCost(b);if(F.em>=uc+150){F.em-=uc;const f=b.hp/maxHp(b);b.lvl++;b.hp=maxHp(b)*f}}}
 }
+
+// ===== every-man-for-himself: whom a strike goes at =====
+function pickVictim(F){const o=S.hostDead?[]:[{v:0,w:1.2+.3*NE}];
+  for(const G of S.F){if(G.dead||G===F)continue;const n=S.b.reduce((a,b)=>a+(b.side===1&&b.f===G.id?1:0),0);o.push({v:G.id,w:1+Math.min(.9,n/28)+(Math.abs(G.id-F.id)===1?.4:0)})} // the bigger and the closer the neighbour, the likelier
+  let r=Math.random()*o.reduce((a,x)=>a+x.w,0);for(const x of o){r-=x.w;if(r<=0)return x.v}return 0}
+// ===== 2x2: the ally has its own treasury and a simple builder (repairs, rebuilds what was lost, grows air defence in its half of the bank) =====
+function allyAI(dt){const A=S.A;if(!A||A.dead)return;
+  if(A.human){const i=S.b.reduce((a,b)=>b.ally?a+(stats(b).inc||0):a,0)*D().eco,u=S.b.reduce((a,b)=>b.ally?a+(T(b).up[b.lvl-1]||0):a,0);A.em=Math.max(0,A.em+(i-u)*dt);return}
+  const inc=S.b.reduce((a,b)=>b.ally?a+(stats(b).inc||0):a,0)*D().eco*.9,up=S.b.reduce((a,b)=>b.ally?a+(T(b).up[b.lvl-1]||0):a,0);
+  A.em=Math.max(0,A.em+(inc-up)*dt);
+  for(const b of S.b){if(!b.ally||S.t-b.hitT<8)continue;const mh=maxHp(b);if(b.hp<mh&&A.em>1){const r=Math.min(mh-b.hp,(2+S.wave*.15)*dt);b.hp+=r;A.em-=r*.4}}
+  A.aiT-=dt;if(A.aiT>0)return;A.aiT=2;
+  AL=true;try{
+    for(const L of A.lost){if(S.t<L.t)continue;const c=TYPES[L.type].cost*.8;if(A.em<c)continue;const sp=fits(L.type,L.c,L.r,0)?{c:L.c,r:L.r}:aSpot(L.type);
+      if(sp){A.em-=c;const b=place(L.type,sp.c,sp.r,0);b.lvl=L.lvl;b.hp=maxHp(b);L.done=true;flash(`Союзник восстановил: ${T(b).name}`);break}}
+    A.lost=A.lost.filter(L=>!L.done);
+    const w=S.wave,cnt=t=>S.b.filter(b=>b.ally&&b.type===t).length+A.lost.filter(L=>L.type===t).length;
+    const want={factory:3+(w>=8?1:0),gun:Math.min(16,4+Math.floor(w*.8)),sam:Math.min(8,1+Math.floor(w/2)),radar:w>=3?1:0,
+      dlaunch:w>=2?Math.min(3,1+Math.floor(w/4)):0,mlaunch:w>=5?Math.min(2,Math.floor(w/5)):0};
+    if(cnt('dlaunch')<want.dlaunch||cnt('mlaunch')<want.mlaunch)want.gun=Math.min(want.gun,5); // first a few guns, then the launchers, then the rest of the defence
+    for(const t of ['factory','gun','sam','dlaunch','mlaunch','radar']){if(cnt(t)>=want[t])continue;const c=TYPES[t].cost;if(A.em<c)break;const sp=aSpot(t);if(sp){A.em-=c;place(t,sp.c,sp.r,0);break}}
+    if(w>=4&&A.em>400){const cand=S.b.filter(b=>b.ally&&b.lvl<Math.min(3,1+Math.floor(w/4))&&b.type!=='hq'),b=cand[Math.floor(Math.random()*cand.length)];
+      if(b){const uc=upCost(b);if(A.em>=uc+120){A.em-=uc;const f=b.hp/maxHp(b);b.lvl++;b.hp=maxHp(b)*f}}}
+    allyStrike(dt*0+2)
+  }finally{AL=false}}
+// the ally fires a salvo when its launchers are loaded: at launch sites and air defence first, then whatever else stands
+function allyStrike(step){const A=S.A;if(!A||A.dead)return;A.sT-=step;if(A.sT>0)return;
+  const eb=S.b.filter(b=>b.side===1&&!(S.F[b.f-1]&&S.F[b.f-1].dead));if(!eb.length){A.sT=10;return}
+  for(const t of ['mlaunch','dlaunch']){const ls=S.b.filter(b=>b.ally&&b.type===t),ready=ls.reduce((a,b)=>a+Math.floor(b.ammo),0),cap=ls.reduce((a,b)=>a+stats(b).cap,0);
+    if(!ls.length||ready<Math.max(2,Math.ceil(cap*.7)))continue;
+    const pr=eb.filter(b=>SRCNOTE[b.type]||b.type==='sam'||b.type==='radar'),pool=pr.length&&Math.random()<.75?pr:eb,tg=pool[Math.floor(Math.random()*pool.length)];
+    const n=strike(t,tg,ready,0);if(n){A.sT=18+Math.random()*8;flash(`Союзник: пуск ${n} × ${ARS[t].toLowerCase()} по «${T(tg).name}»`);return}}
+  A.sT=6}
+function aSpot(t){const T0=TYPES[t],hq=S.b.find(b=>b.ally&&b.type==='hq'),anc=hq||{cx:8*CELL,cy:(BAND+8)*CELL};
+  for(let i=0;i<200;i++){const rad=t==='factory'?4:8+i/25,c=Math.round(anc.cx/CELL-T0.w/2+rnd(-rad,rad+(t==='factory'?0:4))),r=Math.round(anc.cy/CELL-T0.h/2+rnd(-rad,rad));
+    if(c<1||c>PZ-T0.w)continue;if(fits(t,c,r,0)&&(i>120||roomy(t,c,r)))return{c,r}}return null}
+function allyLine(){const h=S.b.find(b=>b.ally&&b.type==='hq');return `<br>Союзник: <b class="ok">${S.A&&S.A.dead?'выбыл':h?'штаб '+Math.ceil(h.hp):'—'}</b>${S.A&&!S.A.dead?` · казна ${Math.floor(S.A.em)}`:''}`}
+function openAllyInfo(b){closeMenu();menuOpen=true;menuB=b;menuT=performance.now();
+  menu.innerHTML=`<div class="mh"><span class="mt friend" id="mT"></span><button class="x" data-a="close" aria-label="Закрыть">×</button></div><div class="info" id="mInfo"></div>
+    <div class="row"><button data-a="gift" id="mGift">Передать 100 союзнику</button><button data-a="gift2" id="mGift2">Передать 300</button></div>`;
+  menu.hidden=false;updateMenu();positionMenu()}
+// rival factions (and the ally) wear a coloured outline, headquarters a label
+function factionMark(b){if(!(b.ally||(FFAF&&b.side===1)))return;
+  const col=b.ally?'#7ad08a':FCOL[((COG()&&b.f===MP.slot?0:b.f)+3)%4];ctx.save();ctx.strokeStyle=col;ctx.globalAlpha=.8;ctx.lineWidth=2;ctx.strokeRect(b.c*CELL+1,b.r*CELL+1,b.w*CELL-2,b.h*CELL-2);
+  if(b.type==='hq'){ctx.globalAlpha=1;ctx.fillStyle=col;ctx.font='13px "Russo One",sans-serif';ctx.textAlign='center';ctx.fillText(b.ally?'СОЮЗНИК':fname(b.f).toUpperCase(),b.cx,b.r*CELL-6)}
+  ctx.restore()}
 
 // ===== waves =====
 // how many of this kind enemy launch sites can fire during a wave: what is loaded now plus what they reload in time
@@ -503,7 +619,7 @@ function makeWave(n,dur,F){
   const BCAP=NE>1?Math.ceil((1+n*.8)*D().wave*1.2/NE):1e9;
   const has=k=>sup[k]>=1&&!(k==='ballistic'&&(counts.ballistic||0)>=BCAP),pick=a=>a[Math.floor(Math.random()*a.length)];
   const eco=S.gwNow?1:clamp(grossIncF(F.id)/F.einc0,.35,1.4);
-  let budget=(4+n*4+n*n*.8)*(.45+.55*eco)*D().wave*WM();const counts={};
+  let budget=(4+n*4+n*n*.8)*(.45+.55*eco)*D().wave*WM()*(FFAF?1+(NE-1)*.35+Math.max(0,n-4)*.1:1);const counts={};
   const avail=Object.keys(UNLOCK).filter(k=>n>=UNLOCK[k]&&has(k));
   if(!avail.length)return counts;
   const add=k=>{counts[k]=(counts[k]||0)+1;budget-=PTS[k];sup[k]--};
@@ -522,7 +638,7 @@ function startWave(){
   const n=S.wave,dur=12+n*1.3;
   S.q=[];S.waveInfo={};const used=new Set();
   // every opponent still standing plans its own strikes; together they come from several directions
-  for(const F of S.F){if(F.dead&&!S.gwNow)continue;
+  for(const F of S.F){if((F.dead&&!S.gwNow)||F.human)continue;
     const counts=makeWave(n,dur,F);for(const k in counts)S.waveInfo[k]=(S.waveInfo[k]||0)+counts[k];
     // doctrine: a few concentrated strikes. Each picks one cluster of your buildings and one approach route,
     // and launch times are staggered so drones, missiles and ballistics all arrive within a couple of seconds.
@@ -533,14 +649,18 @@ function startWave(){
     items.sort(()=>Math.random()-.5).forEach((k,i)=>strikes[i%nStr].items.push(k));
     let tNext=S.t+rnd(0,4)*(F.id-1);
     for(const st of strikes){
-      st.focus=pickFocus(used);if(!st.focus)break;used.add(st.focus);
-      const f=st.focus,cl=S.b.filter(b=>b.side===0&&hyp(b.cx-f.cx,b.cy-f.cy)<170);
+      let v=FFAF?pickVictim(F):0; // every-man-for-himself: the strike goes at you or at another faction
+      st.focus=withVic(v,()=>pickFocus(used));if(!st.focus&&v){v=0;st.focus=withVic(0,()=>pickFocus(used))}
+      if(v&&S.wave>=6&&Math.random()<.6){const hh=S.b.find(b=>b.side===1&&b.f===v&&b.type==='hq'&&b.hp>0);if(hh)st.focus=hh}
+      if(!st.focus)break;used.add(st.focus);
+      if(v&&S.F[v-1]){const th=S.F[v-1].thr=S.F[v-1].thr||{};th[F.id]=(th[F.id]||0)+st.items.length}
+      const f=st.focus,cl=withVic(v,()=>S.b.filter(b=>vb(b)&&hyp(b.cx-f.cx,b.cy-f.cy)<170));
       const r=Math.random(),fy=d=>NE===1?(d<0?-40:WH+40):clamp(f.cy+d*rnd(300,420),-40,WH+40);
       const wp=r<.4?null:r<.7?{x:f.cx+rnd(-80,80),y:fy(-1)}:{x:f.cx+rnd(-80,80),y:fy(1)};
-      const plan=st.items.map(k=>{const low=LOWF.has(k),tg=strikeTarget(k,f,cl);return{k,tg,wp:low?wp:null,ft:k==='carrier'?0:flightTime(k,tg||f,low?wp:null,F.id)}});
+      const plan=st.items.map(k=>{const low=LOWF.has(k),tg=withVic(v,()=>strikeTarget(k,f,cl));return{k,tg,wp:low?wp:null,ft:k==='carrier'?0:flightTime(k,tg||f,low?wp:null,F.id)}});
       const T=Math.max(tNext,S.t+Math.max(0,...plan.map(q=>q.ft))+1.5); // the moment the whole strike lands
       for(const q of plan){const t=q.k==='carrier'?S.t+rnd(0,3):T-q.ft+rnd(-1,1);
-        S.q.push({k:q.k,t:Math.max(S.t,t),wp:q.wp,tgt:q.tg,fx:f.cx,fy:f.cy,f:F.id,g:S.gwNow?1:0})}
+        S.q.push({k:q.k,t:Math.max(S.t,t),wp:q.wp,tgt:q.tg,fx:f.cx,fy:f.cy,f:F.id,vf:v,g:S.gwNow?1:0})}
       tNext=T+Math.max(10,dur/nStr);
     }
   }
@@ -553,7 +673,7 @@ function startWave(){
 const LOWF=new Set(['drone','decoy','jet','cruise','arm']);
 // average flight time from this kind's launch sites to a point, including the detour through a flank waypoint
 // god-mode waves: when the enemy has no launch site left, its strikes start from a point behind the river
-function virtSrc(f){return{cx:(EZ+3)*CELL,cy:(((f||1)-1)*BAND+BAND/2)*CELL,f:f||1,ammo:99,a0:Math.PI,type:null}}
+function virtSrc(f){const T=TR[f||1];return{cx:(T.flip?T.c1-3:T.c0+3)*CELL,cy:(T.r0+T.r1)/2*CELL,f:f||1,ammo:99,a0:T.flip?0:Math.PI,type:null}}
 function flightTime(k,tg,wp,f){const ls=S.b.filter(b=>b.side===1&&b.f===f&&b.type===SRC[k]);const V=ls.length?ls:S.gwNow?[virtSrc(f)]:[];if(!V.length)return 0;
   const n=S.wave,sx=V.reduce((a,b)=>a+b.cx,0)/V.length,sy=V.reduce((a,b)=>a+b.cy,0)/V.length;
   if(k==='ballistic')return hyp(tg.cx-sx,tg.cy-sy)/185*(1-Math.min(.2,n*.01));
@@ -565,7 +685,7 @@ const FVAL={hq:3,factory:2.5,dlaunch:2.5,jlaunch:2.5,mlaunch:2.5,blaunch:2.5,sam
 const AAW={gun:1,sam:2};
 // With a built-up air defence the enemy peels it from the outside in: the AA nodes that few other guns/SAMs cover (and that stand closest to the front) come first,
 // so strikes stop flying over a gun belt to reach a SAM. Without much air defence the richest cluster is hit, as before.
-function pickFocus(used){const mine=S.b.filter(b=>b.side===0&&b.hp>0);if(!mine.length)return null;
+function pickFocus(used){const mine=S.b.filter(b=>vb(b)&&b.hp>0);if(!mine.length)return null;
   const aa=mine.filter(b=>b.type==='gun'||b.type==='sam').map(b=>({cx:b.cx,cy:b.cy,type:b.type,rg:stats(b).range*.9,o:b})),dense=aa.length>=4;
   const AV={gun:2.2,sam:2.6,ew:1.8,radar:2.2},fv=t=>dense&&AV[t]?AV[t]:(FVAL[t]||1);
   let mn=1e9,mx=-1e9;for(const b of mine){if(b.cx<mn)mn=b.cx;if(b.cx>mx)mx=b.cx}const span=Math.max(1,mx-mn);
@@ -577,7 +697,7 @@ function pickFocus(used){const mine=S.b.filter(b=>b.side===0&&b.hp>0);if(!mine.l
   let r=Math.random()*sc.reduce((a,c)=>a+c,0);for(let i=0;i<mine.length;i++){r-=sc[i];if(r<=0)return mine[i]}return mine[0]}
 // inside the strike cluster: missiles go for the air defence covering it, drones for everything, the focus gets the most
 function strikeTarget(k,f,cl){if(k==='carrier')return null;
-  const dense=S.b.filter(x=>x.side===0&&(x.type==='gun'||x.type==='sam')).length>=4,AAT=b=>b.type==='gun'||b.type==='sam'||b.type==='ew'||b.type==='radar';
+  const dense=S.b.filter(x=>vb(x)&&(x.type==='gun'||x.type==='sam')).length>=4,AAT=b=>b.type==='gun'||b.type==='sam'||b.type==='ew'||b.type==='radar';
   const w=cl.map(b=>{if(k==='ballistic'&&b.type==='hq')return 0;let v=b===f?3:1;
     if((k==='cruise'||k==='ballistic')&&(b.type==='sam'||b.type==='gun'||b.type==='radar'))v*=2.5;
     if(dense&&k!=='arm'){if(AAT(b))v*=2.5;else if(b!==f)v*=.4} // inside the strike zone the air defence goes first
@@ -585,7 +705,7 @@ function strikeTarget(k,f,cl){if(k==='carrier')return null;
   let r=Math.random()*w.reduce((a,c)=>a+c,0);for(let i=0;i<cl.length;i++){r-=w[i];if(r<=0&&w[i]>0)return cl[i]} // never a zero-weight pick (e.g. the HQ for ballistics)
   return k==='ballistic'?pickTarget(k,0):f}
 function pickTarget(kind,side=0){
-  const alive=S.b.filter(b=>b.hp>0&&b.side===side);if(!alive.length)return null;
+  const alive=S.b.filter(b=>b.hp>0&&(side===0?vb(b):b.side===side));if(!alive.length)return null;
   const w=alive.map(b=>{const t=b.type,atk=!!MUN[t];
     if(kind==='drone'||kind==='decoy')return t==='factory'?3:t==='hq'?1.5:1;
     if(kind==='cruise')return t==='sam'||t==='radar'?3:atk?3:t==='hq'?2:1;
@@ -615,9 +735,10 @@ function edgePoint(side,pad){
   if(side===0)return{x:rnd(0,WW),y:-pad,side};if(side===1)return{x:WW+pad,y:rnd(0,WH),side};
   if(side===2)return{x:rnd(0,WW),y:WH+pad,side};return{x:-pad,y:rnd(0,WH),side};
 }
-function newFlyer(kind,x,y,z,side,target,pow=1){
+function newFlyer(kind,x,y,z,side,target,pow=1,own){
   const d=EN[kind],mul=side&&!MP.on?1+Math.max(0,S.wave-4)*.08*(FALLING.has(kind)?.4:1):(MYHP[kind]||1)*(FALLING.has(kind)?1:1+(pow-1)*.8);
   const e={id:++uid,kind,side,x,y,z,hp:d.hp*(kind==='bomb'||kind==='decoy'?1:mul),vx:0,vy:0,vz:0,g:0,jam:false,state:'fly',ph:rnd(0,6),pow,target};
+  if(own){e.f=own.f;e.vf=own.vf||0}
   e.max=e.hp;S.e.push(e);return e;
 }
 function aimFalling(e,tx,ty,t){e.vx=(tx-e.x)/t;e.vy=(ty-e.y)/t;e.vz=(-e.z+.5*e.g*t*t)/t}
@@ -679,20 +800,21 @@ function qInsert(it){let i=0;while(i<S.q.length&&S.q[i].t<=it.t)i++;S.q.splice(i
 function spawn(item){
   const k=item.k,n=S.wave;let o=srcOf(k,item.f);if(item.g&&(o===null||o===0))o=virtSrc(item.f);if(o===null)return; // launch site destroyed: this one never takes off
   if(o===0){item.w=(item.w||0)+1;if(item.w<30){item.t=S.t+.5;qInsert(item)}return} // all empty: wait for a reload
-  let tgt=item.tgt&&S.b.includes(item.tgt)?item.tgt:item.fx!=null?nearestB(item.fx,item.fy,0):pickTarget(k,0);
-  if(tgt&&tgt.type==='hq'&&FALLING.has(k))tgt=pickTarget(k,0); // rules: ballistics can't hit a headquarters, so they never aim at one
+  const vv=vicOf(item.vf);
+  let tgt=item.tgt&&S.b.includes(item.tgt)?item.tgt:withVic(vv,()=>item.fx!=null?nearestB(item.fx,item.fy,0):pickTarget(k,0));
+  if(tgt&&tgt.type==='hq'&&FALLING.has(k))tgt=withVic(vv,()=>pickTarget(k,0)); // rules: ballistics can't hit a headquarters, so they never aim at one
   if(!tgt)return;
   o.ammo--;const LP=launchFx(o);
   if(k==='ballistic'||k==='hyper'){
-    const hy=k==='hyper',e=newFlyer(k,LP.x,LP.y,LP.z,1,tgt);e.boost=S.t+1.4;const tx=tgt.cx+rnd(-10,10),ty=tgt.cy+rnd(-10,10);
+    const hy=k==='hyper',e=newFlyer(k,LP.x,LP.y,LP.z,1,tgt,1,item);e.boost=S.t+1.4;const tx=tgt.cx+rnd(-10,10),ty=tgt.cy+rnd(-10,10);
     const t=hyp(tx-o.cx,ty-o.cy)/(hy?200:185)*(1-Math.min(.2,n*.01));
     e.g=hy?260:GRAV+n*4;aimFalling(e,tx,ty,t);sfx('rocket',sndAt(o.cx,o.cy));sfx('warn');return;
   }
-  if(k==='bomber'){const e=newFlyer(k,o.cx,o.cy,100,1,tgt);const dx=tgt.cx-o.cx,dy=tgt.cy-o.cy,l=hyp(dx,dy)||1;
+  if(k==='bomber'){const e=newFlyer(k,o.cx,o.cy,100,1,tgt,1,item);const dx=tgt.cx-o.cx,dy=tgt.cy-o.cy,l=hyp(dx,dy)||1;
     e.vx=dx/l*(105+n*1.5);e.vy=dy/l*(105+n*1.5);e.bombs=0;e.dropT=0;return}
-  if(k==='carrier'){const e=newFlyer(k,o.cx,o.cy,200,1,tgt);
-    e.hold={x:rnd(PZ+2,EZ)*CELL,y:rnd((o.f-1)*BAND+2,o.f*BAND-2)*CELL};e.state='in';e.launch=0;e.lt=0;return}
-  const e=newFlyer(k,LP.x,LP.y,LP.z,1,tgt);setupFlyer(e);e.z=LP.z;e.boost=S.t+.8;e.vx=Math.cos(LP.a)*60;e.vy=Math.sin(LP.a)*60;
+  if(k==='carrier'){const e=newFlyer(k,o.cx,o.cy,200,1,tgt,1,item);
+    e.hold=RINGM()?(()=>{const T=TR[o.f]||TR[1];return{x:(T.flip?rnd(T.c1,T.c1+4):rnd(T.c0-4,T.c0))*CELL,y:rnd(T.r0+2,T.r1-2)*CELL}})():{x:rnd(PZ+2,EZ)*CELL,y:rnd((o.f-1)*BAND+2,o.f*BAND-2)*CELL};e.state='in';e.launch=0;e.lt=0;return}
+  const e=newFlyer(k,LP.x,LP.y,LP.z,1,tgt,1,item);setupFlyer(e);e.z=LP.z;e.boost=S.t+.8;e.vx=Math.cos(LP.a)*60;e.vy=Math.sin(LP.a)*60;
   if(item.wp)e.wp={x:item.wp.x+rnd(-40,40),y:item.wp.y};
   if(item.fx!=null){e.fx=item.fx;e.fy=item.fy}
 }
@@ -705,8 +827,9 @@ function setupFlyer(e){
 // your strike: pull ready munitions from launchers of that type, launched one after another
 function strike(type,target,n,side=0,hf=null){
   const fake=type==='hlaunch'&&hf&&hf!==target&&S.b.includes(hf)?hf:null;
-  const ls=S.b.filter(b=>b.side===side&&b.type===type&&b.ammo>0);let k=0;
+  const ls=S.b.filter(b=>b.side===side&&b.type===type&&b.ammo>0&&!!b.ally===AL);let k=0;
   while(k<n){let any=false;for(const b of ls){if(k>=n)break;if(b.ammo>0){b.ammo--;S.lq.push({t:S.t+k*(type==='blaunch'||type==='hlaunch'?.45:.35),b,kind:MUN[type],target,fake});k++;any=true}}if(!any)break}
+  if(target&&target.side===1&&S.F[target.f-1]&&k){const th=S.F[target.f-1].thr=S.F[target.f-1].thr||{};th[0]=(th[0]||0)+k}
   S.lq.sort((a,b)=>a.t-b.t);return k;
 }
 function spawnMine(it){
@@ -727,31 +850,33 @@ const outside=(e,m)=>e.x<-m||e.x>WW+m||e.y<-m||e.y>WH+m;
 // ===== update =====
 function update(dt){
   S.t+=dt;
+  if(S.fq&&S.fq.length)while(S.fq.length&&S.fq[0].t<=S.t)spawn(S.fq.shift()); // strikes ordered by the people who run factions
+
   {const ni=netInc(0);S.money+=ni*dt;if(!S.god&&ni>0)S.earn=(S.earn||0)+ni*dt}S.broke=S.money<=0&&netInc(0)<0;if(S.money<0)S.money=0;
   if(MP.on){S.money1+=netInc(1)*dt;S.broke1=S.money1<=0&&netInc(1)<0;if(S.money1<0)S.money1=0}
-  else if(S.god)S.money=999999;else enemyAI(dt);
+  else if(S.god)S.money=999999;else{enemyAI(dt);allyAI(dt)}
   if(MP.on){}
   else if(S.phase==='build'){if(!S.god)S.timer-=dt;if(S.timer<=0)startWave()}
   else{
     while(S.q.length&&S.q[0].t<=S.t)spawn(S.q.shift());
     if(!S.q.length&&!S.e.some(e=>e.side===1)){
-      const bonus=50+S.wave*10;S.money+=bonus;S.phase='build';S.timer=PAUSE();
+      const bonus=50+S.wave*10;rwd(bonus);S.phase='build';S.timer=PAUSE();
       flash(`Волна ${S.wave} отбита · премия +${bonus}`);sfx('win');
-      if(!S.godUsed&&S.wave>best){best=S.wave;try{localStorage.setItem('skyshield-best',best)}catch(e){}}
+      if(!MP.co&&!S.godUsed&&S.wave>best){best=S.wave;try{localStorage.setItem('skyshield-best',best)}catch(e){}}
     }
   }
   while(S.lq.length&&S.lq[0].t<=S.t)spawnMine(S.lq.shift());
   for(const e of S.e)e.jam=false;
   for(const b of S.b){
     if(b.type!=='ew')continue;const st=stats(b);
-    for(const e of S.e){if(e.side===b.side||e.state!=='fly'||!['drone','decoy','jet','cruise','arm'].includes(e.kind))continue;
+    for(const e of S.e){if(!hos(e,b)||e.state!=='fly'||!['drone','decoy','jet','cruise','arm'].includes(e.kind))continue;
       if(hyp(e.x-b.cx,e.y-b.cy)<st.range){e.jam=true;
-        if((e.kind==='drone'||e.kind==='decoy')&&Math.random()<st.chance*dt){e.state='fall';e.vz=0;spark(e.x,e.y,e.z,'#6fd3ff',8)}}}
+        if((e.kind==='drone'||e.kind==='decoy')&&Math.random()<st.chance*dt){e.state='fall';e.jamBy=b.side;e.vz=0;spark(e.x,e.y,e.z,'#6fd3ff',8)}}}
   }
   for(const e of S.e){
     if(FALLING.has(e.kind)){
       if(e.kind==='hyper'&&!e.man&&e.z<260&&e.vz<0){ // terminal maneuver: switch to a different target
-        e.man=true;const others=S.b.filter(b=>b.side!==e.side&&b!==e.target);const nt=e.side===0||MP.on?(e.real&&S.b.includes(e.real)?e.real:e.target):others.length?others[Math.floor(Math.random()*others.length)]:e.target;
+        e.man=true;const others=S.b.filter(b=>hos(e,b)&&b!==e.target);const nt=e.side===0||MP.on?(e.real&&S.b.includes(e.real)?e.real:e.target):others.length?others[Math.floor(Math.random()*others.length)]:e.target;
         if(nt){e.target=nt;aimFalling(e,nt.cx+rnd(-8,8),nt.cy+rnd(-8,8),2.2);spark(e.x,e.y,e.z,'#b9a6ff',10)}
       }
       e.vz-=e.g*dt;e.x+=e.vx*dt;e.y+=e.vy*dt;e.z+=e.vz*dt;
@@ -760,15 +885,15 @@ function update(dt){
     }else if(PLANE.has(e.kind)){
       if(e.kind==='bomber'){
         if(e.target&&e.bombs<4&&hyp(e.x-e.target.cx,e.y-e.target.cy)<55){e.dropT-=dt;
-          if(e.dropT<=0){e.dropT=.14;e.bombs++;const bm=newFlyer('bomb',e.x,e.y,e.z-4,e.side,null);bm.g=GRAV;bm.vx=e.vx*.85;bm.vy=e.vy*.85;bm.vz=0}}
+          if(e.dropT<=0){e.dropT=.14;e.bombs++;const bm=newFlyer('bomb',e.x,e.y,e.z-4,e.side,null,1,e);bm.g=GRAV;bm.vx=e.vx*.85;bm.vy=e.vy*.85;bm.vz=0}}
         e.x+=e.vx*dt;e.y+=e.vy*dt;if(e.bombs>0&&outside(e,90))e.gone=true;
         if(outside(e,400))e.gone=true;
       }else{
         let gx,gy,spd=75;
         if(e.state==='in'){gx=e.hold.x;gy=e.hold.y;if(hyp(gx-e.x,gy-e.y)<20){e.state='hold';e.ang=0}}
         else if(e.state==='hold'){e.ang+=dt*.9;gx=e.hold.x+Math.cos(e.ang)*45;gy=e.hold.y+Math.sin(e.ang)*45;
-          e.lt-=dt;if(e.lt<=0){e.lt=3.2;e.launch++;const kind=e.launch%2?'cruise':'arm';const tg=pickTarget(kind,0);
-            if(tg){const m=newFlyer(kind,e.x,e.y,e.z,1,tg);setupFlyer(m);m.z=e.z;sfx('launch',.6,e.x,e.y)}
+          e.lt-=dt;if(e.lt<=0){e.lt=3.2;e.launch++;const kind=e.launch%2?'cruise':'arm';const tg=withVic(vicOf(e.vf),()=>pickTarget(kind,0));
+            if(tg){const m=newFlyer(kind,e.x,e.y,e.z,1,tg,1,e);setupFlyer(m);m.z=e.z;sfx('launch',.6,e.x,e.y)}
             if(e.launch>=4)e.state='out'}}
         else{gx=WW+200;gy=e.y;spd=110;if(outside(e,120))e.gone=true}
         const dx=gx-e.x,dy=gy-e.y,l=hyp(dx,dy)||1,k=Math.min(1,dt*1.5);
@@ -779,7 +904,7 @@ function update(dt){
       e.vz-=180*dt;e.x+=e.vx*dt*.5;e.y+=e.vy*dt*.5;e.z+=e.vz*dt;
       if(Math.random()<.5)fxp({x:e.x,y:e.y,z:e.z,vx:0,vy:0,vz:8,life:.7,max:.7,s:3,c:'smoke'});
     }else{
-      if(!e.target||e.target.hp<=0||!S.b.includes(e.target))e.target=MP.on?nearestB(e.tx??e.x,e.ty??e.y,1-e.side):e.side?(e.fx!=null?nearestB(e.fx,e.fy,0):pickTarget(e.kind,0)):(nearestBF(e.tx??e.x,e.ty??e.y,e.tf)||nearestB(e.x,e.y,1));
+      if(!e.target||e.target.hp<=0||!S.b.includes(e.target))e.target=MP.on?nearestB(e.tx??e.x,e.ty??e.y,1-e.side):e.side?withVic(vicOf(e.vf),()=>e.fx!=null?nearestB(e.fx,e.fy,0):pickTarget(e.kind,0)):(nearestBF(e.tx??e.x,e.ty??e.y,e.tf)||nearestB(e.x,e.y,1));
       if(!e.target){e.dead=true;continue}
       let gx=e.target.cx,gy=e.target.cy;
       if(e.wp){gx=e.wp.x;gy=e.wp.y;if(hyp(gx-e.x,gy-e.y)<70){e.wp=null;gx=e.target.cx;gy=e.target.cy}}
@@ -796,7 +921,7 @@ function update(dt){
       if(e.kind==='cruise'||e.kind==='arm'||e.kind==='jet')fxp({x:e.x-e.vx*.05,y:e.y-e.vy*.05,z:e.z,vx:0,vy:0,vz:0,life:.5,max:.5,s:2,c:'smoke'});
     }
     if(e.z<=0.5&&!PLANE.has(e.kind)){
-      if(e.state==='fall'||e.kind==='decoy'){boom(e.x,e.y,0,.5);sfx('pop',.6,e.x,e.y);if(e.state==='fall')killed(e)}else impact(e);
+      if(e.state==='fall'||e.kind==='decoy'){boom(e.x,e.y,0,.5);sfx('pop',.6,e.x,e.y);if(e.state==='fall')killed(e,e.jamBy)}else impact(e);
       e.dead=true;
     }
   }
@@ -814,11 +939,11 @@ function update(dt){
     p.life-=dt;
     if(p.kind==='shell'){
       p.vz-=GRAV*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
-      for(const e of S.e){if(e.dead||e.side===p.side)continue;
-        if(Math.hypot(e.x-p.x,e.y-p.y,e.z-p.z)<EN[e.kind].r+5){hit(e,p.dmg*(e.kind==='ballistic'||e.kind==='hyper'?.7:1));spark(p.x,p.y,p.z,'#f2a93b',5);p.dead=true;break}}
+      for(const e of S.e){if(e.dead||!hos(e,p))continue;
+        if(Math.hypot(e.x-p.x,e.y-p.y,e.z-p.z)<EN[e.kind].r+5){hit(e,p.dmg*(e.kind==='ballistic'||e.kind==='hyper'?.7:1),p.side);spark(p.x,p.y,p.z,'#f2a93b',5);p.dead=true;break}}
       if((p.life<=0||p.z<0)&&!p.dead){if(p.z>2)spark(p.x,p.y,p.z,'#8a7350',3);p.dead=true}
     }else{
-      let t=p.target;if(!t||t.dead)t=p.target=nearestEnemy(p.x,p.y,300,e=>e.side!==p.side&&EN[e.kind].sam>0&&!(e.kind==='decoy'&&decoysKnown()));
+      let t=p.target;if(!t||t.dead)t=p.target=nearestEnemy(p.x,p.y,300,e=>hos(e,p)&&EN[e.kind].sam>0&&!(e.kind==='decoy'&&decoysKnown()));
       const sp=Math.hypot(p.vx,p.vy,p.vz);
       if(t){
         // lead the target: iterate the intercept time, using the speed the interceptor will reach
@@ -838,9 +963,9 @@ function update(dt){
       fxp({x:p.x,y:p.y,z:p.z,vx:rnd(-4,4),vy:rnd(-4,4),vz:0,life:.8,max:.8,s:2.2,c:p.side?'etrail':'trail'});
       let det=p.life<=0||p.z<1||p.miss;
       // swept check: the interceptor covers ~30 units a frame, more than its fuse radius, so test the whole path of this frame, not just its end
-      for(const e of S.e){if(e.dead||e.side===p.side)continue;const R=FALLING.has(e.kind)?34:Math.max(18,EN[e.kind].r+9),k=segT(e,ox,oy,oz,p),cx=ox+(p.x-ox)*k,cy=oy+(p.y-oy)*k,cz=oz+(p.z-oz)*k;
+      for(const e of S.e){if(e.dead||!hos(e,p))continue;const R=FALLING.has(e.kind)?34:Math.max(18,EN[e.kind].r+9),k=segT(e,ox,oy,oz,p),cx=ox+(p.x-ox)*k,cy=oy+(p.y-oy)*k,cz=oz+(p.z-oz)*k;
         if(Math.hypot(e.x-cx,e.y-cy,e.z-cz)<R){p.x=cx;p.y=cy;p.z=cz;det=true;break}}
-      if(det){for(const e of S.e)if(!e.dead&&e.side!==p.side&&Math.hypot(e.x-p.x,e.y-p.y,e.z-p.z)<(FALLING.has(e.kind)?46:Math.max(30,EN[e.kind].r+12))&&(FALLING.has(e.kind)||Math.random()<.65))hit(e,p.dmg); // drones and cruise missiles often survive a near miss
+      if(det){for(const e of S.e)if(!e.dead&&hos(e,p)&&Math.hypot(e.x-p.x,e.y-p.y,e.z-p.z)<(FALLING.has(e.kind)?46:Math.max(30,EN[e.kind].r+12))&&(FALLING.has(e.kind)||Math.random()<.65))hit(e,p.dmg,p.side); // drones and cruise missiles often survive a near miss
         boom(p.x,p.y,p.z,.6,p.side?'#ff8a6e':'#6fd3ff');p.dead=true}
     }
   }
@@ -867,7 +992,7 @@ const prioOf=s=>s?(MP.on?S.prio1s:[]):S.prios;
 const GCAP=e=>PLANE.has(e.kind)?5:e.kind==='cruise'||e.kind==='jet'||e.kind==='arm'?3:2;
 function gunAI(b){
   const st=stats(b),sx=b.cx,sy=b.cy,sz=6,known=decoysKnown()&&!b.side;
-  const ok=e=>e.side!==b.side&&EN[e.kind].gun>0&&e.z<150&&!(e.kind==='decoy'&&known);
+  const ok=e=>hos(e,b)&&EN[e.kind].gun>0&&e.z<150&&!(e.kind==='decoy'&&known);
   const prl=prioOf(b.side),N=GUNN[b.side?1:0],has=e=>N.get(e)||0,inR=e=>e.state!=='fall'&&hyp(e.x-sx,e.y-sy)<st.range;
   // fire spread: each target draws only a few guns (more for sturdy ones); the rest pick other targets. A marked priority target gets them all.
   const free=e=>has(e)<GCAP(e);
@@ -880,11 +1005,11 @@ function gunAI(b){
   const ang=Math.atan2(dy,dx),da=angDiff(ang,b.ang);
   b.ang+=clamp(da,-.3,.3);
   if(b.cd<=0&&Math.abs(da)<.15&&!b.hot){
-    b.cd=st.rate;b.heat=(b.heat||0)+1;if(MP.on)b.shots=(b.shots||0)+1;if(b.heat>=st.heatCap)b.hot=true;
+    b.cd=st.rate;b.heat=(b.heat||0)+1;if(MP.on||MP.co)b.shots=(b.shots||0)+1;if(b.heat>=st.heatCap)b.hot=true;
     // aiming error: wider at long range and when hot; every so often a burst goes wide
     if(S.t>(b.wideT||0)&&Math.random()<.04)b.wideT=S.t+rnd(.4,.9);
     const spr=.02+.025*Math.min(1,hyp(t.x-sx,t.y-sy)/st.range)+.02*Math.min(1,(b.heat||0)/st.heatCap)+(S.t<(b.wideT||0)?.1:0),j=()=>rnd(-spr,spr)*spd;
-    S.p.push({kind:'shell',side:b.side,x:sx+Math.cos(b.ang)*14,y:sy+Math.sin(b.ang)*14,z:sz,vx:dx/tt+j(),vy:dy/tt+j(),vz:dz/tt+j(),life:tt+.25,dmg:st.dmg});
+    S.p.push({kind:'shell',side:b.side,f:b.f,x:sx+Math.cos(b.ang)*14,y:sy+Math.sin(b.ang)*14,z:sz,vx:dx/tt+j(),vy:dy/tt+j(),vz:dz/tt+j(),life:tt+.25,dmg:st.dmg});
     sfx('gun',.35,sx,sy);fxp({x:sx+Math.cos(b.ang)*16,y:sy+Math.sin(b.ang)*16,z:sz,vx:0,vy:0,vz:0,life:.07,max:.07,s:5,c:'flash'});
   }
 }
@@ -893,12 +1018,12 @@ function samAI(b,dt){
   if(b.ammo<st.mag){b.rl+=dt*slow;if(b.rl>=st.reload){b.rl=0;b.ammo++}}else b.rl=0;
   // a falling warhead that lands before an interceptor could get there is not worth a missile
   const reach=e=>!FALLING.has(e.kind)||e.vz>=0||landing(e).t>hyp(e.x-b.cx,e.y-b.cy,e.z)/760;
-  const ok=e=>e.side!==b.side&&EN[e.kind].sam>0&&!(e.kind==='decoy'&&known)&&reach(e);
+  const ok=e=>hos(e,b)&&EN[e.kind].sam>0&&!(e.kind==='decoy'&&known)&&reach(e);
   // a falling warhead is hard to hit, so it gets a salvo of up to three interceptors from all SAMs in reach
   const engaged=e=>{const n=S.p.filter(p=>p.kind==='int'&&p.target===e).length;return FALLING.has(e.kind)?n>=3:n*st.dmg>=e.hp};
   let t=null;
   // a marked target is fired at even when the usual checks would skip it (a late warhead, an already crowded target)
-  const pk=e=>e.side!==b.side&&EN[e.kind].sam>0&&!(e.kind==='decoy'&&known)&&(!FALLING.has(e.kind)||e.vz>=0||e.z>60);
+  const pk=e=>hos(e,b)&&EN[e.kind].sam>0&&!(e.kind==='decoy'&&known)&&(!FALLING.has(e.kind)||e.vz>=0||e.z>60);
   const engP=e=>{const n=S.p.filter(p=>p.kind==='int'&&p.target===e).length;return FALLING.has(e.kind)?n>=3:n*st.dmg>=e.hp*1.3};
   for(const pr of prioOf(b.side)){if(pk(pr)&&!engP(pr)&&hyp(pr.x-b.cx,pr.y-b.cy)<st.range){t=pr;break}}
   // ballistic threats first: a falling warhead gets the next missile before any drone
@@ -911,27 +1036,28 @@ function samAI(b,dt){
   // the missile leaves the mouth of the tube that just emptied (tube index = ammo left), along the launcher axis
   const mag=st.mag,tw=24/mag,ly=-12+b.ammo*tw+tw/2,ca=Math.cos(b.ang),sa=Math.sin(b.ang);
   const mx=b.cx+ca*18-sa*ly,my=b.cy+sa*18+ca*ly,bx=b.cx-ca*18-sa*ly,by=b.cy-sa*18+ca*ly;
-  S.p.push({kind:'int',id:++uid,side:b.side,x:mx,y:my,z:9,vx:ca*170,vy:sa*170,vz:90,target:t,acc:520,max:600*m,turn:3.2*m,life:4.5,dmg:st.dmg});
+  S.p.push({kind:'int',id:++uid,side:b.side,f:b.f,x:mx,y:my,z:9,vx:ca*170,vy:sa*170,vz:90,target:t,acc:520,max:600*m,turn:3.2*m,life:4.5,dmg:st.dmg});
   fxp({x:mx,y:my,z:9,vx:0,vy:0,vz:0,life:.08,max:.08,s:6,c:'flash'});
   for(let i=0;i<8;i++)fxp({x:bx+rnd(-4,4),y:by+rnd(-4,4),z:6,vx:-ca*rnd(30,70)+rnd(-15,15),vy:-sa*rnd(30,70)+rnd(-15,15),vz:rnd(0,10),life:1.2,max:1.2,s:rnd(3,6),c:'smoke'});
   for(let i=0;i<3;i++)fxp({x:mx,y:my,z:9,vx:ca*rnd(10,30),vy:sa*rnd(10,30),vz:rnd(0,8),life:.8,max:.8,s:rnd(2,4),c:'smoke'});
 }
-function hit(e,d){if(e.dead)return;e.hp-=d;
+function hit(e,d,by){if(e.dead)return;e.hp-=d;
   if(e.hp<=0){const big=PLANE.has(e.kind)||e.kind==='ballistic'||e.kind==='hyper';boom(e.x,e.y,e.z,PLANE.has(e.kind)?1.6:big?1.2:.8,e.side?'#ffb347':'#9fe3ff');sfx(big?'boom':'pop',1,e.x,e.y);
     if(PLANE.has(e.kind)){for(let i=0;i<12;i++)fxp({x:e.x,y:e.y,z:e.z,vx:e.vx*.5+rnd(-30,30),vy:e.vy*.5+rnd(-30,30),vz:rnd(-60,20),life:2,max:2,s:rnd(3,6),c:'smoke'});addCrater(e.x+e.vx*.6,e.y+e.vy*.6,14)}
-    killed(e)}}
-function killed(e){e.dead=true;if(e.side===1){if(e.kind!=='bomb')S.kills++;S.money+=EN[e.kind].reward}else if(MP.on){S.kills1++;S.money1+=EN[e.kind].reward}S.prios=S.prios.filter(x=>x!==e);S.prio1s=S.prio1s.filter(x=>x!==e)}
+    killed(e,by)}}
+const rwd=v=>{const A=S.A;if(A&&A.human&&!A.dead){S.money+=v/2;A.em+=v/2}else S.money+=v};
+function killed(e,by){e.dead=true;if(e.side===1){if(!(FFAF&&by===1)){if(e.kind!=='bomb')S.kills++;const gk=MP.ff&&RINGM()?facOf(e.x/CELL|0,e.y/CELL|0):0,gF=gk?S.F[gk-1]:null;if(gF&&gF.human&&!gF.dead)gF.em+=EN[e.kind].reward;else rwd(EN[e.kind].reward)}}else if(MP.on){S.kills1++;S.money1+=EN[e.kind].reward}S.prios=S.prios.filter(x=>x!==e);S.prio1s=S.prio1s.filter(x=>x!==e)}
 function rectDist(b,x,y){const x0=b.c*CELL,y0=b.r*CELL,x1=x0+b.w*CELL,y1=y0+b.h*CELL;
   return hyp(Math.max(x0-x,0,x-x1),Math.max(y0-y,0,y-y1))}
 function impact(e){
   const d=EN[e.kind],heavy=e.kind==='ballistic'||e.kind==='hyper';boom(e.x,e.y,0,heavy?2:1.2,e.side?'#ff5a4e':'#6fd3ff');
   if(e.side)S.shake=heavy?9:4;else if(MP.role==='host')mpEv([5,heavy?9:4]);sfx(heavy?'bigboom':'boom',e.side?1:.7,e.x,e.y);
   addCrater(e.x,e.y,d.R*.35+rnd(0,4));
-  for(const b of [...S.b]){if(b.side===e.side)continue;const dist=rectDist(b,e.x,e.y);if(dist>d.R)continue;
+  for(const b of [...S.b]){if(!hos(e,b))continue;const dist=rectDist(b,e.x,e.y);if(dist>d.R)continue;
     if(b.type==='hq'&&FALLING.has(e.kind)&&e.kind!=='bomb')continue; // ballistic can't crack a headquarters
-    b.hp-=d.D*e.pow*(1-dist/(d.R*1.6));b.hitT=S.t;if(b.hp<=0)destroy(b);else hitFx(b,e.x,e.y,heavy)}
+    b.hp-=d.D*e.pow*(1-dist/(d.R*1.6));b.hitT=S.t;if(b.hp<=0)destroy(b,e);else hitFx(b,e.x,e.y,heavy)}
 }
-function destroy(b){
+function destroy(b,e){
   if(!S.b.includes(b))return;
   if(b.type==='hq')S.lastHq={x:b.cx,y:b.cy};
   removeB(b);boom(b.cx,b.cy,0,1.8,'#ff8a3d');sfx('bigboom',1,b.cx,b.cy);
@@ -943,27 +1069,40 @@ function destroy(b){
     const bounty=Math.round(T(b).cost*.3);if(me)S.money+=bounty;else S.money1+=bounty;
     say(s,`Уничтожено: ${T(b).name} соперника +${bounty}`,'win');say(1-s,`Потеряно: ${T(b).name}`);return}
   if(b.side===1){
-    S.razed++;
+    const mk=!e||e.side===0; // false when a rival of this player brought it down
+    if(mk)S.razed++;
     if(S.hFake===b)S.hFake=null;
     const FF=S.F[b.f-1];
-    if(b.type==='hq'){if(FF&&!FF.dead)defeatFaction(b.f);return}
-    const bounty=Math.round(T(b).cost*.3);S.money+=bounty;
+    if(b.type==='hq'){if(FF&&!FF.dead)defeatFaction(b.f,mk?null:e);return}
+    const bounty=Math.round(T(b).cost*.3);if(mk)rwd(bounty);
     if(FF&&!FF.dead)FF.lost.push({type:b.type,c:b.c,r:b.r,lvl:ADR[b.type]?Math.max(1,b.lvl-1):b.lvl,t:S.t+(ADR[b.type]?rnd(60,90):rnd(35,55))});
     const lost=SRCNOTE[b.type]&&!S.b.some(x=>x.side===1&&x.f===b.f&&x.type===b.type)?` · ${SRCNOTE[b.type]} не полетят, пока не восстановят`:'';
-    flash(`Уничтожено: ${T(b).name} врага +${bounty}${lost}`);sfx('win');
-  }else if(b.type==='hq')gameOver();else flash(`Потеряно: ${T(b).name}`);
+    if(mk){flash(`Уничтожено: ${T(b).name} врага +${bounty}${lost}`);sfx('win')}
+    else flash(`${fname(b.f)} теряет: ${T(b).name} · удар ${fname(e.f)}`);
+  }else if(b.type==='hq'){
+    if(MP.ff){ffElim();return}
+    if(b.ally){if(S.A)S.A.dead=true;flash('Штаб союзника уничтожен')}
+    if(!S.b.some(x=>!x.side&&x.type==='hq'))gameOver();
+    else if(!b.ally)flash('Твой штаб уничтожен, но штаб союзника ещё держится');
+  }else if(b.ally){
+    if(S.A&&!S.A.dead&&!S.A.human)S.A.lost.push({type:b.type,c:b.c,r:b.r,lvl:b.lvl,t:S.t+rnd(25,45)});
+    flash(`Союзник потерял: ${T(b).name}`);
+  }else flash(`Потеряно: ${T(b).name}`);
 }
 // an opponent whose HQ falls is out: its whole base collapses and it stops attacking
-function defeatFaction(f){const F=S.F[f-1];if(!F||F.dead)return;F.dead=true;F.lost=[];
+function defeatFaction(f,by){const F=S.F[f-1];if(!F||F.dead)return;F.dead=true;F.lost=[];
   const rest=S.b.filter(b=>b.side===1&&b.f===f);
-  const last=S.F.every(F=>F.dead);
+  const last=MP.ff?ffAlive()<=1:S.F.every(F=>F.dead);
   for(const b of rest){removeB(b);if(last){(S.pend=S.pend||[]).push({t:rnd(.15,1.9),x:b.cx,y:b.cy,z:4,k:'bld'});S.pT=0}else(S.dq=S.dq||[]).push({t:S.t+rnd(.15,1.9),x:b.cx,y:b.cy,sc:rnd(.8,1.3)}); // the base collapses in a chain of blasts
     S.craters.push({x:b.cx,y:b.cy,r:b.w*12});if(menuB===b)closeMenu();if(S.hFake===b)S.hFake=null}
   if(S.craters.length>160)S.craters.splice(0,S.craters.length-160);
-  S.razed+=rest.length;S.q=S.q.filter(q=>q.f!==f);S.shake=10;
-  if(last){victory();return}
+  if(!by)S.razed+=rest.length;S.q=S.q.filter(q=>q.f!==f);S.shake=10;
+  if(last){if(MP.ff){ffCheck();return}victory();return}
   finale(false,()=>{},true,true); // not the end of the game: a big blast at the fallen HQ, then back to the fight
-  const bonus=400,left=S.F.filter(F=>!F.dead).length;S.money+=bonus;
+  if(MP.ff){flash(`${fname(f)} выбывает: его штаб разбит`);MP.msg1.push([`Игрок ${(f===MP.slot&&COG()?0:f)+1} выбывает: его штаб разбит`,-1]);ffCheck();return}
+  const bonus=400,left=S.F.filter(F=>!F.dead).length;
+  if(by){flash(`${fname(f)} выбывает: его штаб разбит (${fname(by.f)}) · в бою осталось соперников: ${left}`);return}
+  rwd(bonus);
   flash(`Победа над одним из противников: ${fname(f)} разгромлен, его база пала · +${bonus} · в бою осталось противников: ${left}`);sfx('win');
 }
 // effects the guest must see are recorded on the host and replayed on the guest's screen
@@ -1030,19 +1169,19 @@ function finUpdate(rdt){const F=S.fin;F.t+=rdt;
     S.fx=S.fx.filter(fxKeep());if(S.fx.length>FXCAP()+400)S.fx.splice(0,S.fx.length-FXCAP()-400);S.shake=Math.max(0,S.shake-rdt*14)}
   if(F.t>(F.live?3.8:4.2)){S.fin=null;if(F.live){const c=F.cam0;CAM.x=c.x;CAM.y=c.y;CAM.z=c.z;CAM.user=c.u;applyCam()}F.then()}}
 function gameOver(){
-  S.over=true;closeMenu();saveRun(false);
-  if(!S.godUsed&&S.wave>best){best=S.wave;try{localStorage.setItem('skyshield-best',best)}catch(e){}}
-  if(!S.godUsed&&S.wave>(bestD[RK()]||0)){bestD[RK()]=S.wave;try{localStorage.setItem('skyshield-bestd',JSON.stringify(bestD))}catch(e){}}
+  S.over=true;closeMenu();saveRun(false);if(MP.co){MP.winner=0;if(MP.net)mpSendSnap(true)}
+  if(!MP.co&&!S.godUsed&&S.wave>best){best=S.wave;try{localStorage.setItem('skyshield-best',best)}catch(e){}}
+  if(!MP.co&&!S.godUsed&&S.wave>(bestD[RK()]||0)){bestD[RK()]=S.wave;try{localStorage.setItem('skyshield-bestd',JSON.stringify(bestD))}catch(e){}}
   finale(false,()=>{sfx('lose');showCard(`<h2>Штаб уничтожен</h2><p>Продержались волн: <b>${Math.max(0,S.wave-1)}</b>. Сбито целей: <b>${S.kills}</b>. Уничтожено вражеских зданий: <b>${S.razed}</b>. Сложность: ${D().name}${NE>1?`, противников: ${NE}`:''}. Рекорд: волна ${bestD[RK()]}.</p><button class="primary" id="again">Сыграть снова</button>`);
-  document.getElementById('again').onclick=()=>{newGame();CAM.user=false;resize();intro();ui()}});
+  document.getElementById('again').onclick=()=>{if(MP.co){mpToMenu();return}newGame();CAM.user=false;resize();intro();ui()}});
 }
 function victory(){
-  S.over=true;closeMenu();saveRun(true);
+  S.over=true;closeMenu();saveRun(true);if(MP.co){MP.winner=1;if(MP.net)mpSendSnap(true)}
   // whatever is still flying for the enemy blows up one by one instead of hanging in the air
   S.pend=(S.pend||[]).concat(S.e.filter(e=>e.side===1&&!e.dead&&e.kind!=='bomb').slice(0,40).map(e=>({t:rnd(.1,2.4),x:e.x,y:e.y,z:e.z,k:e.kind})));S.pT=0;
   for(const e of S.e)if(e.side===1)e.dead=true;S.e=S.e.filter(e=>!e.dead);S.p=S.p.filter(p=>p.side!==1);S.q=[];
-  finale(true,()=>{sfx('win');showCard(`<h2>Победа</h2><p>${NE>1?`Все ${NE} штаба противников уничтожены`:'Штаб противника уничтожен'} на волне <b>${S.wave}</b>. Сложность: <b>${D().name}</b>. Сбито целей: <b>${S.kills}</b>, уничтожено вражеских зданий: <b>${S.razed}</b>.</p><button class="primary" id="again">Сыграть снова</button>`);
-  document.getElementById('again').onclick=()=>{newGame();CAM.user=false;resize();intro();ui()}});
+  finale(true,()=>{sfx('win');showCard(`<h2>Победа</h2><p>${FFAF?'Ты остался последним: все соперники разгромлены':NE>1?`Все ${NE} штаба противников уничтожены`:'Штаб противника уничтожен'} на волне <b>${S.wave}</b>. Сложность: <b>${D().name}</b>. Сбито целей: <b>${S.kills}</b>, уничтожено вражеских зданий: <b>${S.razed}</b>.</p><button class="primary" id="again">Сыграть снова</button>`);
+  document.getElementById('again').onclick=()=>{if(MP.co){mpToMenu();return}newGame();CAM.user=false;resize();intro();ui()}});
 }
 
 // ===== view / camera =====
@@ -1060,7 +1199,7 @@ function resize(){
   ZMAX=Math.max(4,1.6/AREA.base);
   VIEW.dpr=dpr;
   try{placeMiniBtn()}catch(e){}
-  if(!CAM.user){const k=AREA.cover/AREA.base,h=S&&S.b.find(b=>!b.side&&b.type==='hq');CAM.z=clamp(k,1,Math.min(3,ZMAX));CAM.x=h?h.cx:0;CAM.y=h?h.cy:WH/2} // start on your own base
+  if(!CAM.user){const k=AREA.cover/AREA.base,h=S&&S.b.find(b=>!b.side&&!b.ally&&b.type==='hq');CAM.z=clamp(k,1,Math.min(3,ZMAX));CAM.x=h?h.cx:0;CAM.y=h?h.cy:WH/2} // start on your own base
   applyCam();
 }
 function applyCam(){
@@ -1097,13 +1236,14 @@ function draw(){
   ctx.drawImage(bg,0,0,WW,WH);
   ctx.strokeStyle='#26344c';ctx.lineWidth=2;ctx.strokeRect(0,0,WW,WH);
   ctx.font='15px "Russo One",sans-serif';ctx.textAlign='center';
+  if(RINGM()){TR.forEach((t,k)=>{const dead=k&&S.F&&S.F[k-1]&&S.F[k-1].dead;ctx.fillStyle=k?(dead?'rgba(219,228,241,.25)':'rgba(255,90,78,.36)'):'rgba(111,211,255,.32)';ctx.fillText(k?fname(k).toUpperCase()+(dead?' · РАЗГРОМЛЁН':''):'ТВОЯ ТЕРРИТОРИЯ',(t.c0+t.c1)*CELL/2,t.r0*CELL+24)})}else{
   ctx.fillStyle='rgba(111,211,255,.32)';ctx.fillText(MP.on?'ТВОЯ ТЕРРИТОРИЯ':'ТВОЯ ТЕРРИТОРИЯ',PZ*CELL/2,24);
   ctx.fillStyle='rgba(219,228,241,.2)';ctx.fillText('НЕЙТРАЛЬНАЯ ПОЛОСА',(PZ+EZ)*CELL/2,24);
   for(let k=1;k<=NE;k++){const dead=S.F&&S.F[k-1]&&S.F[k-1].dead;ctx.fillStyle=dead?'rgba(219,228,241,.25)':'rgba(255,90,78,.36)';
-    ctx.fillText(MP.on?'ТЕРРИТОРИЯ СОПЕРНИКА':NE>1?`ПРОТИВНИК ${k}`+(dead?' · РАЗГРОМЛЕН':''):'ТЕРРИТОРИЯ ПРОТИВНИКА',(EZ+COLS)*CELL/2,(k-1)*BAND*CELL+24)}ctx.textAlign='left';
+    ctx.fillText(MP.on?'ТЕРРИТОРИЯ СОПЕРНИКА':NE>1?`ПРОТИВНИК ${k}`+(dead?' · РАЗГРОМЛЕН':''):'ТЕРРИТОРИЯ ПРОТИВНИКА',(EZ+COLS)*CELL/2,(k-1)*BAND*CELL+24)}}ctx.textAlign='left';
   for(const c of S.craters){const g=ctx.createRadialGradient(c.x,c.y,0,c.x,c.y,c.r);g.addColorStop(0,'rgba(5,5,6,.75)');g.addColorStop(1,'rgba(5,5,6,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(c.x,c.y,c.r,0,7);ctx.fill()}
   if(hover.c!=null&&!menuOpen&&!S.placing&&S.started&&!S.over){
-    const v=S.grid[hover.r]?.[hover.c],z=zoneOf(hover.c),ok=v===0&&z===0;
+    const v=S.grid[hover.r]?.[hover.c],z=sideAt(hover.c,hover.r),ok=v===0&&z===0;
     ctx.strokeStyle=ok?'rgba(242,169,59,.6)':v>0&&z===1?'rgba(255,90,78,.7)':'rgba(255,255,255,.15)';ctx.lineWidth=1.5;
     ctx.strokeRect(hover.c*CELL+1,hover.r*CELL+1,CELL-2,CELL-2)}
   const ring=b0=>{const st=stats(b0);if(!st.range)return;ctx.save();ctx.beginPath();ctx.rect(0,0,WW,WH);ctx.clip();
@@ -1174,7 +1314,7 @@ function draw(){
     if(F.t>1.9){const a=Math.min(1,(F.t-1.9)*2),sc=1+.25*(1-a);ctx.save();ctx.globalAlpha=a;ctx.translate(mx,AREA.y+AREA.h*.76);ctx.scale(sc,sc);
       ctx.font=`${Math.min(40,AREA.w/16)|0}px "Russo One",sans-serif`;ctx.lineWidth=6;ctx.strokeStyle='rgba(5,8,14,.85)';const t=F.win||F.live?'ШТАБ ПРОТИВНИКА УНИЧТОЖЕН':'ТВОЙ ШТАБ УНИЧТОЖЕН';
       ctx.strokeText(t,0,0);ctx.fillStyle=F.win||F.live?'#f2a93b':'#ff5a4e';ctx.fillText(t,0,0);ctx.restore()}}
-  if(MP.on&&MP.wait&&!S.over){ctx.fillStyle='rgba(5,8,14,.5)';ctx.fillRect(AREA.x,AREA.y,AREA.w,AREA.h);ctx.font='22px "Russo One",sans-serif';ctx.fillStyle='#dbe4f1';ctx.fillText('Нет связи с соперником, ждём…',mx,AREA.y+AREA.h/2)}
+  if((MP.on||COG())&&MP.wait&&!S.over){ctx.fillStyle='rgba(5,8,14,.5)';ctx.fillRect(AREA.x,AREA.y,AREA.w,AREA.h);ctx.font='22px "Russo One",sans-serif';ctx.fillStyle='#dbe4f1';ctx.fillText('Нет связи с соперником, ждём…',mx,AREA.y+AREA.h/2)}
   if(S.paused&&!S.over){ctx.fillStyle='rgba(5,8,14,.5)';ctx.fillRect(AREA.x,AREA.y,AREA.w,AREA.h);ctx.font='30px "Russo One",sans-serif';ctx.fillStyle='#dbe4f1';ctx.fillText('ПАУЗА',mx,AREA.y+AREA.h/2)}
   if(S.msg){ctx.globalAlpha=Math.min(1,S.msg.t);ctx.font='17px "Russo One",sans-serif';ctx.lineWidth=4;ctx.strokeStyle='rgba(5,8,14,.85)';ctx.strokeText(S.msg.text,mx,AREA.y+36);ctx.fillStyle='#f2a93b';ctx.fillText(S.msg.text,mx,AREA.y+36);ctx.globalAlpha=1}
   if(S.broke&&!S.over){ctx.font='600 13px "IBM Plex Mono",monospace';ctx.fillStyle='#ff5a4e';ctx.fillText('Нет денег на содержание: ПВО и пусковые работают вполсилы',mx,AREA.y+60)}
@@ -1192,7 +1332,7 @@ function drawMini(v0,v1){
   ctx.strokeStyle='#26344c';ctx.strokeRect(M.x-3,M.y-3,M.w+6,M.h+6);ctx.restore();
 }
 function drawBuilding(b){
-  const jd=b.jT!=null&&S.t>=b.jT&&S.t-b.jT<.3?(1-(S.t-b.jT)/.3)*b.jK:0;ctx.save();if(jd)ctx.translate(rnd(-jd,jd),rnd(-jd,jd));drawBuilding0(b);ctx.restore()}
+  const jd=b.jT!=null&&S.t>=b.jT&&S.t-b.jT<.3?(1-(S.t-b.jT)/.3)*b.jK:0;ctx.save();if(jd)ctx.translate(rnd(-jd,jd),rnd(-jd,jd));drawBuilding0(b);factionMark(b);ctx.restore()}
 // ===== building models (v2): oblique top-down, height drawn as an upward screen offset (same ZK as flyers), light from the upper left =====
 const TAU=6.2832,SHC='rgba(0,0,0,.36)';
 const BPAL=[
@@ -1563,28 +1703,28 @@ function tap(ev){
   const v=S.grid[r][c];
   if(menuOpen&&((menuCell&&menuCell.c===c&&menuCell.r===r)||(menuB&&v===menuB.id))){closeMenu();return}
   if(menuOpen&&(menuB||menu.dataset.wm)&&v<=0){closeMenu();return} // a building menu is open: tapping empty ground just closes it
-  if(v>0){const b=S.b.find(b=>b.id===v);b.side?openStrikeMenu(b):openBuildingMenu(b)}
-  else if(v===0){const z=zoneOf(c);if(z===0)openBuildMenu(c,r,0,p.x,p.y);else if(z===1&&S.god)openBuildMenu(c,r,1,p.x,p.y);
+  if(v>0){const b=S.b.find(b=>b.id===v);b.side?openStrikeMenu(b):b.ally?openAllyInfo(b):openBuildingMenu(b)}
+  else if(v===0){const z=sideAt(c,r);if(z===0&&ALLYM()&&(r>=BAND)!==COG()){closeMenu();sfx('deny');flash(MP.co?'Это база твоего напарника':'Это территория союзника: он строит сам')}else if(z===0)openBuildMenu(c,r,0,p.x,p.y);else if(z===1&&S.god)openBuildMenu(c,r,1,p.x,p.y);
     else{closeMenu();sfx('deny');flash(z===1?'Это территория противника, строить нельзя':'Нейтральная полоса, строить нельзя')}}
   else{closeMenu();sfx('deny');flash(terrain[r][c]===1?'На воде строить нельзя':'Здесь лес, строить нельзя')}
 }
 addEventListener('keydown',ev=>{
-  if(ev.key===' '&&ev.target.tagName!=='BUTTON'&&ev.target.tagName!=='INPUT'){ev.preventDefault();if(!ev.repeat)togglePause()}
+  if(ev.key===' '&&S.started&&overlay.hidden&&ev.target.tagName!=='BUTTON'&&ev.target.tagName!=='INPUT'){ev.preventDefault();if(!ev.repeat)togglePause()}
   else if(ev.key==='Escape'){if(S.placing)cancelPlacing();closeMenu()}
 });
 // pause freezes the whole audio clock: a siren stops mid-note and carries on from there when the game resumes
 function setPaused(v){if(S.paused===v)return;S.paused=v;try{if(SND.ctx)v?SND.ctx.suspend():SND.ctx.resume()}catch(e){}}
-function togglePause(){if(!S.started||S.over)return;if(MP.on){mpPause('ask')}else setPaused(!S.paused);ui()}
+function togglePause(){if(!S.started||S.over)return;if(MP.ff){if(MP.dead||S.hostDead&&MP.role==='host'||MP.wait)return;const p=FPQ(),me=MYS();if(MP.role==='host')ffPauseAct(0,'ask');else MP.net&&MP.net.send('cmd',{a:'pause',op:'ask'});ui();return}if(MP.on){mpPause('ask')}else if(COG()){MP.net&&MP.net.send('cmd',{a:'pause',want:!S.paused})}else setPaused(!S.paused);ui()}
 document.getElementById('pauseBtn').onclick=togglePause;
-document.getElementById('speedBtn').onclick=()=>{if(MP.on)return;S.speed=S.speed===1?2:S.speed===2?3:1;ui()};
-document.getElementById('godBtn').onclick=()=>{if(!S.started||S.over||MP.on)return;S.god=!S.god;
+document.getElementById('speedBtn').onclick=()=>{if(MP.on||MP.co)return;S.speed=S.speed===1?2:S.speed===2?3:1;ui()};
+document.getElementById('godBtn').onclick=()=>{if(!S.started||S.over||MP.on||MP.co)return;S.god=!S.god;
   if(S.god){S.godSave=S.money;flash('Режим бога: деньги бесконечны, враг не атакует, можно строить за него')}
   else{S.money=S.godSave||0;S.timer=Math.max(S.timer,20);flash('Режим бога выключен')}closeMenu();ui()};
 document.getElementById('waveBtn').onclick=()=>{if(S.god&&S.phase==='build'&&!MP.on){openWaveMenu();return}startWave();ui()};
 // repair every damaged building you own: HQ and air defence first; if money runs short, the last one is patched partly
 function repairAll(){if(!S.started||S.over)return;act({a:'repall'});ui()}
 function repairAllOf(s){const pr={hq:0,sam:1,gun:2,radar:3,ew:4};let money=s?S.money1:S.money;
-  const dmg=S.b.filter(b=>b.side===s&&b.hp<maxHp(b)).sort((a,b)=>(pr[a.type]??5)-(pr[b.type]??5));let n=0,spent=0;
+  const dmg=S.b.filter(b=>b.side===s&&!!b.ally===AL&&b.hp<maxHp(b)).sort((a,b)=>(pr[a.type]??5)-(pr[b.type]??5));let n=0,spent=0;
   for(const b of dmg){const c=repCost(b);if(c<=0)continue;
     if(money>=c){money-=c;spent+=c;b.hp=maxHp(b);n++}
     else{if(money>=1){b.hp=Math.min(maxHp(b),b.hp+money/.8);spent+=money;money=0;n++}break}}
@@ -1594,8 +1734,8 @@ function repairAllOf(s){const pr={hq:0,sam:1,gun:2,radar:3,ew:4};let money=s?S.m
 document.getElementById('repBtn').onclick=repairAll;
 // leave the game: a second press within 3 s confirms (in a duel it counts as a loss)
 document.getElementById('exitBtn').onclick=()=>{if(!S.started||S.fin)return;const now=performance.now();
-  if(!(S.exitT&&now-S.exitT<3000)){S.exitT=now;flash(MP.on&&!S.over?'Нажми «Выход» ещё раз — это засчитается как поражение':'Нажми «Выход» ещё раз, чтобы выйти в меню');sfx('deny');return}
-  S.exitT=0;if(MP.on){if(S.over)mpToMenu();else{MP.surrT=now;mpSurrender()}return}
+  if(!(S.exitT&&now-S.exitT<3000)){S.exitT=now;flash(MP.co&&!S.over?'Нажми «Выход» ещё раз, чтобы покинуть игру':MP.on&&!S.over?'Нажми «Выход» ещё раз — это засчитается как поражение':'Нажми «Выход» ещё раз, чтобы выйти в меню');sfx('deny');return}
+  S.exitT=0;if(MP.co){mpToMenu();return}if(MP.on){if(S.over)mpToMenu();else{MP.surrT=now;mpSurrender()}return}
   newGame();CAM.user=false;resize();intro();ui()};
 document.getElementById('fsBtn').onclick=()=>{
   const d=document;if(d.fullscreenElement)d.exitFullscreen?.().catch(()=>{});
@@ -1669,10 +1809,16 @@ function updateMenu(){
       el.disabled=!menuCell.side&&S.money<cost;el.querySelector('[data-c]').textContent=cost;
       const up=TT.up[0]?` Содержание ${fmt(TT.up[0])}/с.`:'';
       el.querySelector('[data-d]').textContent=!menuCell.side&&S.money<cost?`Не хватает ${Math.ceil(cost-S.money)} кр`:TT.d+'.'+up}
+  }else if(menuB&&menuB.ally){
+    const b=menuB;if(!S.b.includes(b)){closeMenu();return}
+    const st=stats(b),info=[`Прочность ${Math.ceil(b.hp)}/${maxHp(b)}`];if(st.range)info.push(`дальность ${Math.round(st.range)}`);if(crowdTxt(b))info.push(crowdTxt(b));if(st.inc)info.push(`доход +${st.inc}/с`);
+    menu.querySelector('#mT').textContent=`Союзник: ${T(b).name} · ур. ${b.lvl}`;
+    menu.querySelector('#mInfo').textContent=info.join(' · ')+`. ${MP.co?'Это база напарника, им управляет живой игрок.':'Союзник сам строит, чинит, улучшает базу и бьёт по врагу.'} Казна союзника: ${S.A?Math.floor(S.A.em):0}.`;
+    const g1=menu.querySelector('#mGift'),g2=menu.querySelector('#mGift2'),ok=S.A&&!S.A.dead;if(g1)g1.disabled=!ok||S.money<100;if(g2)g2.disabled=!ok||S.money<300;
   }else if(menuB&&menuB.side){
     const b=menuB;if(!S.b.includes(b)){closeMenu();return}
-    menu.querySelector('#mT').textContent=`${T(b).name} врага${NE>1?` (${b.f})`:''} · ур. ${b.lvl}`;
-    const st=stats(b),info=[`Прочность ${Math.ceil(b.hp)}/${maxHp(b)}`];if(st.range)info.push(`дальность ${Math.round(st.range)}`);if(st.cap)info.push(`заряжено ${Math.floor(b.ammo)}/${st.cap}, +1 за ${fmt(st.reload)} с`);
+    menu.querySelector('#mT').textContent=`${T(b).name} ${FFAF?'· '+fname(b.f):'врага'+(NE>1?` (${b.f})`:'')} · ур. ${b.lvl}`;
+    const st=stats(b),info=[`Прочность ${Math.ceil(b.hp)}/${maxHp(b)}`];if(st.range)info.push(`дальность ${Math.round(st.range)}`);if(crowdTxt(b))info.push(crowdTxt(b));if(st.cap)info.push(`заряжено ${Math.floor(b.ammo)}/${st.cap}, +1 за ${fmt(st.reload)} с`);
     menu.querySelector('#mInfo').textContent=info.join(' · ')+'. '+ENOTE[b.type]+(b.type==='hq'?' Баллистика по штабу не действует.':'');
     let any=false;
     for(const row of menu.querySelectorAll('.srow')){const t=row.dataset.row,has=countOf(t)>0&&!(b.type==='hq'&&(t==='blaunch'||t==='hlaunch'));row.hidden=!has;if(!has)continue;any=true;
@@ -1689,7 +1835,7 @@ function updateMenu(){
   }else if(menuB){
     const b=menuB;if(!S.b.includes(b)){closeMenu();return}
     const st=stats(b),info=[`Прочность ${Math.ceil(b.hp)}/${maxHp(b)}`];
-    if(st.range)info.push(`дальность ${Math.round(st.range)}`);if(st.dmg)info.push(`урон ${st.dmg}`);if(st.inc)info.push(`доход +${st.inc}/с`);
+    if(st.range)info.push(`дальность ${Math.round(st.range)}`);if(crowdTxt(b))info.push(crowdTxt(b));if(st.dmg)info.push(`урон ${st.dmg}`);if(st.inc)info.push(`доход +${st.inc}/с`);
     if(st.mag)info.push(`ракет ${b.ammo}/${st.mag}, +1 за ${st.reload} с`);
     if(st.heatCap)info.push(b.hot?'ПЕРЕГРЕВ, остывает':`нагрев ${Math.round((b.heat||0)/st.heatCap*100)}%`);
     if(st.cap)info.push(`боезапас ${b.ammo}/${st.cap}, +1 за ${st.reload} с`,`мощность ×${st.pow}`);
@@ -1707,6 +1853,7 @@ menu.addEventListener('click',ev=>{
   const bt=ev.target.closest('button');if(!bt||bt.disabled)return;
   if(performance.now()-menuT<450)return; // ignore the tail of the tap that opened the menu
   if(bt.dataset.a==='close'){closeMenu();return}
+  if(bt.dataset.a==='gift'||bt.dataset.a==='gift2'){act({a:'gift',v:bt.dataset.a==='gift'?100:300});updateMenu();ui();return}
   if(bt.dataset.t&&menuCell){const t=bt.dataset.t,sd=menuCell.side,cost=sd?TYPES[t].cost:price(t);
     if(!(sd||S.money>=cost))return;
     const {c,r}=menuCell;
@@ -1875,32 +2022,32 @@ if(!document.fullscreenEnabled)document.getElementById('fsBtn').hidden=true;
 // ===== panel =====
 const $=id=>document.getElementById(id);
 function ui(){
-  const hq=S.b.find(b=>b.type==='hq'&&!b.side),ehq=S.b.find(b=>b.type==='hq'&&b.side),net=netInc(0),ehqs=S.F.map(F=>F.dead?null:S.b.find(b=>b.type==='hq'&&b.side===1&&b.f===F.id)),ealive=ehqs.filter(Boolean).length;
+  const hq=S.b.find(b=>b.type==='hq'&&!b.side&&!b.ally),ehq=S.b.find(b=>b.type==='hq'&&b.side),net=netInc(0),ehqs=S.F.map(F=>F.dead?null:S.b.find(b=>b.type==='hq'&&b.side===1&&b.f===F.id)),ealive=ehqs.filter(Boolean).length;
   $('sMoney').textContent=Math.floor(S.money);
   $('sInc').textContent=(net>=0?'+':'')+fmt(net)+'/с';$('sInc').classList.toggle('neg',net<0);
   $('sWaveK').textContent=MP.on?'Время':'Волна';
   $('sWave').textContent=MP.on?`${Math.floor(S.t/60)}:${String(Math.floor(S.t%60)).padStart(2,'0')}`:S.wave;$('sKills').textContent=S.kills;
   $('sHq').textContent=hq?Math.ceil(hq.hp):'—';
   if(hq){const f=hq.hp/maxHp(hq);$('sHqBar').style.width=(f*100)+'%';$('sHqBar').style.background=f>.5?'#7ad08a':f>.25?'#f2a93b':'#ff5a4e'}
-  if(NE>1){$('sEhqK').textContent='Штабы врага';$('sEhq').textContent=`${ealive}/${NE}`;$('sEhqBar').style.width=(ehqs.reduce((a,h)=>a+(h?h.hp/maxHp(h):0),0)/NE*100)+'%'}
+  if(NE>1){$('sEhqK').textContent=FFAF?'Штабы соперников':'Штабы врага';$('sEhq').textContent=`${ealive}/${NE}`;$('sEhqBar').style.width=(ehqs.reduce((a,h)=>a+(h?h.hp/maxHp(h):0),0)/NE*100)+'%'}
   else{$('sEhqK').textContent='Штаб врага';$('sEhq').textContent=ehq?Math.ceil(ehq.hp):'—';$('sEhqBar').style.width=(ehq?ehq.hp/maxHp(ehq)*100:0)+'%'}
   const eco=`<br>Доход ${fmt(grossInc(0))}/с, содержание ${fmt(upkeep(0))}/с`+(S.broke?'<br><span class="warn">Нет денег на содержание: всё работает вполсилы</span>':'');
   const comp=S.phase==='wave'&&S.waveInfo&&Object.keys(S.waveInfo).length?'<br>'+Object.entries(S.waveInfo).map(([k,v])=>`${EN[k].name} ${v}`).join(' · '):'';
   const L=enemyLaunchers();if(MP.on)delete L.airfield;
-  const eLine=(NE>1?`<br>Противники в строю: <b>${ealive}</b> из ${NE}${ealive?' · '+S.F.filter(F=>!F.dead).map(F=>{const h=ehqs[F.id-1];return `№${F.id} штаб ${h?Math.ceil(h.hp):'—'}`}).join(' · '):''}`:'')+'<br>Пусковые врага: '+Object.keys(SRCNOTE).map(t=>`<span class="${L[t]?'threat':'ok'}">${SRCNOTE[t]} ${L[t]?'●':'✕'}</span>`).join(' · ');
+  const eLine=(ALLYM()?allyLine():'')+(NE>1?`<br>${FFAF?'Соперники в строю':'Противники в строю'}: <b>${ealive}</b> из ${NE}${ealive?' · '+S.F.filter(F=>!F.dead).map(F=>{const h=ehqs[F.id-1];return `${FFAF?fname(F.id):'№'+F.id} штаб ${h?Math.ceil(h.hp):'—'}`}).join(' · '):''}`:'')+'<br>Пусковые врага: '+Object.keys(SRCNOTE).map(t=>`<span class="${L[t]?'threat':'ok'}">${SRCNOTE[t]} ${L[t]?'●':'✕'}</span>`).join(' · ');
   const ars=LAUNCH.filter(t=>countOf(t)).map(t=>{const a=arsenal(t);return `${ARS[t]} ${a.ready}/${a.cap}`});
   const arsLine=ars.length?`<br>Арсенал: <span class="friend">${ars.join(' · ')}</span>`:'<br><span style="color:var(--mute)">Чтобы атаковать, построй пусковую дронов или ракетный комплекс</span>';
   $('godBtn').textContent='Режим бога';$('godBtn').classList.toggle('on',!!S.god);
   if(MP.on)$('sStatus').innerHTML=`<b>Игра с другом</b> · комната ${MP.code}${MP.wait?'<br><span class="warn">Нет связи с соперником</span>':''}<br>Разбей штаб соперника. Баллистика по штабам не действует.`+'<br>Пусковые соперника: '+Object.keys(SRCNOTE).filter(t=>t!=='airfield').map(t=>`<span class="${L[t]?'threat':'ok'}">${SRCNOTE[t]} ${L[t]?'●':'✕'}</span>`).join(' · ')+arsLine+eco;
-  else $('sStatus').innerHTML=(S.god&&S.phase==='build'?'<b>Режим бога.</b> Враг не атакует, волну можно запустить вручную. Нажми на пустую клетку противника, чтобы строить за него':S.phase==='build'?`Подготовка (${D().name}${NE>1?`, ${NE} противника`:''}). Волна ${S.wave+1} через <b>${Math.ceil(S.timer)} с</b>`:
+  else $('sStatus').innerHTML=(S.god&&S.phase==='build'?'<b>Режим бога.</b> Враг не атакует, волну можно запустить вручную. Нажми на пустую клетку противника, чтобы строить за него':S.phase==='build'?`Подготовка (${MODE!=='classic'&&!MP.on?MODES[MODE].name+', ':''}${D().name}${NE>1&&!FFAF?`, ${NE} противника`:''}). Волна ${S.wave+1} через <b>${Math.ceil(S.timer)} с</b>`:
     `Идёт волна ${S.wave}. Осталось целей: <b>${S.e.filter(e=>e.side===1&&e.kind!=='bomb').length+S.q.length}</b>${comp}`)+eLine+arsLine+eco;
   $('waveBtn').disabled=S.phase!=='build'||!S.started||S.over;
   $('waveBtn').textContent=S.phase==='build'?(innerWidth<=820?`Волна (${Math.ceil(S.timer)})`:'Начать волну сейчас'):'Идёт волна';
-  const mine=MP.on&&MP.req===(MP.role==='guest'?1:0);
+  const fpq=MP.ff?FPQ():null,mine=(MP.on&&MP.req===(MP.role==='guest'?1:0))||(fpq&&fpq.yes.includes(MYS()));
   $('pauseBtn').textContent=mine?(innerWidth<=820?'Ждём…':'Ждём ответа…'):S.paused?'Продолжить':'Пауза';
-  $('pauseBtn').disabled=mine||(MP.on&&(S.over||MP.wait));askUI();
-  $('waveBtn').hidden=MP.on;$('godBtn').hidden=MP.on;$('speedBtn').disabled=MP.on;
-  const rt=S.b.reduce((a,b)=>b.side?a:a+repCost(b),0);
+  $('pauseBtn').disabled=mine||(MP.on&&(S.over||MP.wait))||(MP.co&&(S.over||(MP.ff&&(MP.dead||(MP.role==='host'&&S.hostDead)))||(COG()&&MP.wait)));askUI();
+  $('waveBtn').hidden=MP.on||COG();$('godBtn').hidden=MP.on||MP.co;$('speedBtn').disabled=MP.on||MP.co;
+  const rt=S.b.reduce((a,b)=>b.side||b.ally?a:a+repCost(b),0);
   $('repBtn').textContent=rt>0?(innerWidth<=820?'Ремонт':`Починить всё · ${rt}`):(innerWidth<=820?'Цело':'Всё цело');$('repBtn').disabled=rt<=0||S.money<1||!S.started||S.over||(MP.on&&S.paused);
   $('speedBtn').textContent=(innerWidth<=820?'×':'Скорость ×')+S.speed;
   if(innerWidth<=820)$('fsBtn').textContent='⛶';
@@ -1909,12 +2056,21 @@ function ui(){
 
 // ===== overlay =====
 const overlay=$('overlay'),card=$('card');
-function showCard(h){card.innerHTML=h;overlay.hidden=false}
+function showCard(h){card.innerHTML=h;overlay.hidden=false;overlay.tabIndex=-1;try{window.focus();overlay.focus({preventScroll:true})}catch(e){}}
+(()=>{let y0=0,top0=0,lastY=0,manual=false,still=0;
+  overlay.addEventListener('touchstart',e=>{if(e.touches.length!==1)return;lastY=y0=e.touches[0].clientY;top0=overlay.scrollTop;manual=false;still=0},{passive:true});
+  overlay.addEventListener('touchmove',e=>{if(e.touches.length!==1)return;const y=e.touches[0].clientY,dy=lastY-y;lastY=y;
+    if(manual){if(e.cancelable)e.preventDefault();overlay.scrollTop+=dy;return}
+    // a real swipe that left the card where it was: this view does not scroll it by itself, so do it here
+    if(Math.abs(y0-y)>30&&overlay.scrollTop===top0)still++;else still=0;
+    if(still>=3&&overlay.scrollHeight>overlay.clientHeight+2){manual=true;if(e.cancelable)e.preventDefault();overlay.scrollTop=top0+(y0-y)}},{passive:false});
+})();
+addEventListener('pointermove',()=>{if(!overlay.hidden&&document.activeElement!==overlay){try{window.focus();overlay.focus({preventScroll:true})}catch(e){}}},{passive:true});
 function hideCard(){overlay.hidden=true}
 // every finished solo game is saved (not with god mode, not in two-player) for the statistics screen
-function saveRun(win){if(MP.on||S.godUsed||S.runSaved)return;S.runSaved=true;
+function saveRun(win){if(MP.on||MP.co||S.godUsed||S.runSaved)return;S.runSaved=true;
   try{const a=JSON.parse(localStorage.getItem('skyshield-runs')||'[]')||[];
-    a.push({ts:Date.now(),d:diff,n:NE,w:win?1:0,wave:S.wave,t:Math.round(S.t),k:S.kills,z:S.razed,sp:Math.round(S.spentT||0),ea:Math.round(S.earn||0),b:S.b.filter(b=>!b.side).length});
+    a.push({ts:Date.now(),d:diff,n:NE,m:MODE,w:win?1:0,wave:S.wave,t:Math.round(S.t),k:S.kills,z:S.razed,sp:Math.round(S.spentT||0),ea:Math.round(S.earn||0),b:S.b.filter(b=>!b.side&&!b.ally).length});
     localStorage.setItem('skyshield-runs',JSON.stringify(a.slice(-300)))}catch(e){}}
 // god mode: choose which wave (number and difficulty) to launch
 const gw={n:1,d:'normal'};
@@ -1934,29 +2090,35 @@ menu.addEventListener('click',ev=>{
   else if(bt.dataset.gd){gw.d=bt.dataset.gd;drawWaveMenu()}
   else if(bt.dataset.go){diff=gw.d;S.wave=gw.n-1;S.gwv=true;S.godUsed=true;closeMenu();startWave();ui()}});
 function statsCard(){
-  let fn=NE,fd='all',runs=[];try{runs=JSON.parse(localStorage.getItem('skyshield-runs')||'[]')||[]}catch(e){}
+  let fn=NEC,fd='all',fm=MODE,runs=[];try{runs=JSON.parse(localStorage.getItem('skyshield-runs')||'[]')||[]}catch(e){}
   const nf=n=>Math.round(n).toLocaleString('ru-RU'),tm=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),c=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(c).padStart(2,'0')};
   const draw=()=>{
-    const rs=runs.filter(r=>r.n===fn);
-    const rows=Object.keys(DIFF).map(k=>{const a=rs.filter(r=>r.d===k),w=a.filter(r=>r.w),mw=Math.max(bestD[k+(fn>1?'_'+fn:'')]||0,...a.map(r=>r.wave)),fast=w.length?w.reduce((m,r)=>r.t<m.t?r:m):null;
+    const rs=runs.filter(r=>(r.m||'classic')===fm&&(fm!=='classic'||r.n===fn));
+    const rows=Object.keys(DIFF).map(k=>{const a=rs.filter(r=>r.d===k),w=a.filter(r=>r.w),mw=Math.max(bestD[fm==='classic'?k+(fn>1?'_'+fn:''):k+'_'+fm]||0,...a.map(r=>r.wave)),fast=w.length?w.reduce((m,r)=>r.t<m.t?r:m):null;
       return `<tr><td>${DIFF[k].name}</td><td>${w.length}/${a.length}</td><td>${mw||'—'}</td><td>${fast?tm(fast.t):'—'}</td><td>${fast?nf(fast.sp):'—'}</td></tr>`}).join('');
     const list=rs.filter(r=>fd==='all'||r.d===fd).slice().reverse().slice(0,40).map(r=>{const d=new Date(r.ts),ds=d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
       return `<div class="run"><b class="${r.w?'ok':'threat'}">${r.w?'Победа':'Поражение'}</b> · ${DIFF[r.d]?DIFF[r.d].name:r.d} · волна ${r.wave} · ${tm(r.t)}<small>${ds} · потрачено ${nf(r.sp)} · заработано ${nf(r.ea)} · сбито ${r.k} · разрушено зданий ${r.z} · своих зданий в конце ${r.b}</small></div>`}).join('');
     card.innerHTML=`<h2>Рекорды</h2><p class="hint">Считаются партии против компьютера без режима бога. Время — игровое.</p>
-      <p class="hint" style="margin:4px 0 0">Соперников</p>
-      <div class="diffs nes">${[1,2,3].map(k=>`<button data-n="${k}" class="${k===fn?'on':''}">${k}</button>`).join('')}</div>
+      <p class="hint" style="margin:4px 0 0">Режим</p>
+      <div class="diffs">${Object.entries(MODES).map(([k,v])=>`<button data-md="${k}" class="${k===fm?'on':''}">${v.name}</button>`).join('')}</div>
+      ${fm==='classic'?`<p class="hint" style="margin:4px 0 0">Соперников</p>
+      <div class="diffs nes">${[1,2,3].map(k=>`<button data-n="${k}" class="${k===fn?'on':''}">${k}</button>`).join('')}</div>`:''}
       <div class="statwrap"><table class="st"><tr><th>Сложность</th><th>Победы</th><th>Макс. волна</th><th>Лучшее время</th><th>Потрачено</th></tr>${rows}</table></div>
       <p class="hint" style="margin:4px 0 0">Последние партии</p>
       <div class="diffs">${[['all','Все'],...Object.entries(DIFF).map(([k,v])=>[k,v.name])].map(([k,n])=>`<button data-f="${k}" class="${k===fd?'on':''}">${n}</button>`).join('')}</div>
       <div>${list||'<p class="hint">Пока нет сыгранных партий с такими настройками.</p>'}</div>
       <button class="primary" id="statBack">Назад</button>`;
     for(const b of card.querySelectorAll('[data-n]'))b.onclick=()=>{fn=+b.dataset.n;draw()};
+    for(const b of card.querySelectorAll('[data-md]'))b.onclick=()=>{fm=b.dataset.md;draw()};
     for(const b of card.querySelectorAll('[data-f]'))b.onclick=()=>{fd=b.dataset.f;draw()};
     $('statBack').onclick=intro};
   draw()}
 function intro(){
   showCard(`<h2>Небесный щит</h2>
   <p>Базы друг напротив друга через реку. Слева твоя территория, справа противник — один или коалиция из нескольких. Строить можно только на своей стороне.</p>
+  <p class="hint" style="margin-top:4px">Режим игры</p>
+  <div class="diffs" id="modeBtns">${Object.entries(MODES).map(([k,v])=>`<button data-m="${k}" class="${k===MODE?'on':''}">${v.name}<small>${v.sub}</small></button>`).join('')}</div>
+  <p class="hint" id="mDesc"></p>
   <details${innerWidth>820&&innerHeight>700?' open':''}><summary>Правила</summary><ul>
     <li><span class="threat">Противник начинает сильнее</span>: у него заводы, ПВО, пусковые шахедов и ракет, баллистика и аэродром ракетоносцев. Он регулярно бьёт по тебе волнами, чинит и восстанавливает базу и наращивает ПВО.</li>
     <li>Заводы приносят деньги. Сначала выстрой оборону, потом <span class="friend">пусковые дронов, ракетный и баллистический комплексы</span>. Они сами копят боезапас.</li>
@@ -1967,23 +2129,28 @@ function intro(){
   <p class="hint" style="margin-top:4px">Сложность</p>
   <div class="diffs">${Object.entries(DIFF).map(([k,v])=>`<button data-d="${k}" class="${k===diff?'on':''}">${v.name}${bestD[k]?`<small>рекорд: волна ${bestD[k]}</small>`:''}</button>`).join('')}</div>
   <p class="hint" id="dDesc"></p>
-  <p class="hint" style="margin-top:4px">Соперников</p>
-  <div class="diffs nes">${[1,2,3].map(k=>`<button data-n="${k}" class="${k===NE?'on':''}">${k}<small>${k===1?'один на один':'коалиция'}</small></button>`).join('')}</div>
+  <p class="hint" id="nHead" style="margin-top:4px">Соперников</p>
+  <div class="diffs nes" id="nBtns">${[1,2,3].map(k=>`<button data-n="${k}" class="${k===NE?'on':''}">${k}<small>${k===1?'один на один':'коалиция'}</small></button>`).join('')}</div>
   <p class="hint" id="nDesc"></p>
   <button class="primary" id="go">В бой</button>
   <button id="recBtn">Рекорды и статистика</button>
-  <div class="mpbox"><p class="hint" style="margin:0">Игра с другом · один на один по коду комнаты</p>
-    <div class="mprow"><button id="mpHost">Создать комнату</button><input id="mpCode" maxlength="4" placeholder="КОД" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Код комнаты"><button id="mpJoin">Войти</button></div>
+  <div class="mpbox"><p class="hint" style="margin:0">Игра с другом по коду комнаты: «Создать комнату» — дуэль один на один, «2×2 вдвоём» — ты и друг заодно против двух компьютеров, «1×1×1 онлайн» и «1×1×1×1 онлайн» — каждый сам за себя, до трёх друзей.</p>
+    <div class="mprow"><button id="mpHost">Создать комнату</button><button id="mpHost2">2×2 вдвоём</button></div><div class="mprow"><button id="mpHost3">1×1×1 онлайн</button><button id="mpHost4">1×1×1×1 онлайн</button><input id="mpCode" maxlength="4" placeholder="КОД" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Код комнаты"><button id="mpJoin">Войти</button></div>
     <p class="hint" id="mpInfo" style="margin:0"></p></div>`);
   const recs=()=>{for(const b of card.querySelectorAll('.diffs button[data-d]')){const r=bestD[RK(b.dataset.d)];b.innerHTML=DIFF[b.dataset.d].name+(r?`<small>рекорд: волна ${r}</small>`:'')}};
   const sel=k=>{diff=k;try{localStorage.setItem('skyshield-diff',k)}catch(e){}for(const b of card.querySelectorAll('.diffs button[data-d]'))b.classList.toggle('on',b.dataset.d===k);$('dDesc').textContent=`Сложность «${D().name}»: ${D().d}`};
-  const seln=k=>{NE=k;try{localStorage.setItem('skyshield-ne',k)}catch(e){}for(const b of card.querySelectorAll('.diffs button[data-n]'))b.classList.toggle('on',+b.dataset.n===k);recs();
+  const seln=k=>{NE=k;NEC=k;try{localStorage.setItem('skyshield-ne',k)}catch(e){}for(const b of card.querySelectorAll('.diffs button[data-n]'))b.classList.toggle('on',+b.dataset.n===k);recs();
     $('nDesc').textContent=k===1?'Один противник за рекой.':`${k} противника заодно против тебя. У каждого своя база, заводы, ПВО и пусковые вдоль реки, все бьют по тебе в одних волнах — каждый слабее одиночного, но вместе тяжелее и с разных сторон. Разбил штаб — этот противник выбыл. На старте +${200*(k-1)} кр и дольше передышки.`};
   for(const b of card.querySelectorAll('.diffs button[data-d]'))b.onclick=()=>sel(b.dataset.d);sel(diff);
-  for(const b of card.querySelectorAll('.diffs button[data-n]'))b.onclick=()=>seln(+b.dataset.n);seln(NE);
+  const selm=k=>{MODE=k;try{localStorage.setItem('skyshield-mode',k)}catch(e){}NE=MODES[k].ne||NEC;const cl=k==='classic';
+    for(const b of card.querySelectorAll('#modeBtns button'))b.classList.toggle('on',b.dataset.m===k);
+    for(const b of card.querySelectorAll('#nBtns button'))b.classList.toggle('on',+b.dataset.n===NE);
+    $('mDesc').textContent=MODES[k].d;$('nHead').hidden=!cl;$('nBtns').hidden=!cl;$('nDesc').hidden=!cl;recs()};
+  for(const b of card.querySelectorAll('.diffs button[data-n]'))b.onclick=()=>seln(+b.dataset.n);seln(NEC);
+  for(const b of card.querySelectorAll('#modeBtns button'))b.onclick=()=>selm(b.dataset.m);selm(MODE);
   $('go').onclick=()=>{audioInit();newGame();CAM.user=false;resize();S.started=true;hideCard();ui()};
   $('recBtn').onclick=statsCard;
-  $('mpHost').onclick=()=>{audioInit();mpCreate()};
+  $('mpHost').onclick=()=>{audioInit();mpCreate()};$('mpHost2').onclick=()=>{audioInit();mpCreate(true)};$('mpHost3').onclick=()=>{audioInit();mpCreate('ffa3')};$('mpHost4').onclick=()=>{audioInit();mpCreate('ffa4')};
   const ci=$('mpCode');ci.oninput=()=>{ci.value=ci.value.toUpperCase().replace(/[^A-Z0-9]/g,'')};
   $('mpJoin').onclick=()=>{audioInit();const c=ci.value.trim().toUpperCase();if(c.length!==4){$('mpInfo').textContent='Код — 4 знака, его показывает экран друга после «Создать комнату».';return}mpJoin(c)};
   ci.onkeydown=ev=>{if(ev.key==='Enter')$('mpJoin').click()};
@@ -1997,28 +2164,138 @@ const PALC=['#ffb347','#9fe3ff','#ff5a4e','#6fd3ff','#ff8a3d','#ff8a6e','#f2a93b
 const colI=c=>Math.max(0,PALC.indexOf(c));
 function mpEv(a){if(MP.ev.length<160)MP.ev.push(a)}
 // a message (and sound) for one player: side 0 is shown here, side 1 is sent to the guest
-function say(s,text,snd){if(!s){if(text)flash(text);if(snd)sfx(snd)}else if(MP.on)MP.msg1.push([text||'',snd?SNDN.indexOf(snd):-1])}
+function say(s,text,snd){if(!s&&CO_ACT){MP.msg1.push([text||'',snd?SNDN.indexOf(snd):-1])}else if(!s){if(text)flash(text);if(snd)sfx(snd)}else if(MP.on)MP.msg1.push([text||'',snd?SNDN.indexOf(snd):-1])}
 // every action from the UI: done here, or sent to the host when you are the guest (cells converted back from the mirror)
 function act(c){if(S.god&&!MP.on&&c&&c.a!=='prio')S.godUsed=true; // god mode only voids the record once it has actually changed something
   if(MP.on&&S.paused){flash('Игра на паузе');sfx('deny');return null}
+  if(COG()){MP.net&&MP.net.send('cmd',c);return null}
   if(MP.role==='guest'){const o={...c};if(o.c!=null&&TYPES[o.t])o.c=COLS-o.c-TYPES[o.t].w;MP.net&&MP.net.send('cmd',o);return null}
   return doAct(0,c)}
+// online 2x2: the guest drives the ally. The host runs the command as the ally, with the ally's treasury standing in for S.money
+function coAct(c){const A=S.A;if(!c||typeof c!=='object'||!A||S.over)return null;
+  if(c.a==='pause'){setPaused(!!c.want);ui();return null}
+  if(c.a==='prio'){S.prios=(Array.isArray(c.ids)?c.ids:[]).slice(0,5).map(id=>S.e.find(e=>e.id===id&&e.side===1)).filter(Boolean);return null}
+  const say1=(t,k)=>{MP.msg1.push([t||'',k?SNDN.indexOf(k):-1])};
+  if(A.dead){say1('Твой штаб уничтожен','deny');return null}
+  if(S.paused){say1('Игра на паузе','deny');return null}
+  if(c.a==='gift'){const v=Math.min(Math.max(c.v|0,1),Math.floor(A.em));if(v<=0){say1('Нечего передавать','deny');return null}
+    if(!S.b.some(b=>!b.side&&!b.ally&&b.type==='hq')){say1('Штаб союзника уничтожен','deny');return null}
+    A.em-=v;S.money+=v;say1(`Союзнику передано ${v}`,'build');flash(`Союзник передал тебе ${v}`);sfx('build');return true}
+  if(!['build','up','rep','sell','repall','strike'].includes(c.a))return null;
+  const sm=S.money,ss=S.spentT;S.money=A.em;AL=true;CO_ACT=true;let r=null;
+  try{r=doAct(0,c)}catch(e){r=null}finally{A.em=S.money;S.money=sm;S.spentT=ss;AL=false;CO_ACT=false}
+  return r}
+// ----- online 1x1x1 / 1x1x1x1: players are numbered 0 (the host) and 1..NE (the factions); a guest drives one faction
+const ffAlive=()=>(S.hostDead?0:1)+S.F.filter(F=>!F.dead).length;
+function ffCheck(){if(S.over||!MP.ff)return;MP.pq=null;
+  const alive=[];if(!S.hostDead)alive.push(0);for(const F of S.F)if(!F.dead)alive.push(F.id);
+  const humans=alive.filter(i=>i===0||(S.F[i-1]&&S.F[i-1].human));
+  if(alive.length>1&&humans.length)return; // still a fight between people, or between a person and the computer
+  const winner=alive.length===1?alive[0]:-1;
+  S.over=true;MP.winner=winner;closeMenu();if(MP.net)mpSendSnap(true);
+  const win=winner===0;finale(win,()=>ffCard(win,winner),false)}
+function ffElim(){if(S.hostDead)return;S.hostDead=true;
+  for(const b of S.b.filter(b=>!b.side)){removeB(b);(S.dq=S.dq||[]).push({t:S.t+rnd(.15,1.9),x:b.cx,y:b.cy,sc:rnd(.8,1.3)});S.craters.push({x:b.cx,y:b.cy,r:b.w*12})}
+  S.shake=10;closeMenu();flash('Твой штаб уничтожен. Теперь ты наблюдаешь за боем');MP.msg1.push(['Игрок 1 выбывает: его штаб разбит',-1]);ffCheck()}
+// pause by consent: every living human must agree (host = slot 0)
+const FPQ=()=>MP.role==='host'?MP.pq:MP.fpq,MYS=()=>MP.role==='host'?0:MP.slot,PNAME=q=>`Игрок ${q+1}`;
+function ffReq(){const r=[];if(!S.hostDead)r.push(0);for(const F of S.F)if(F.human&&!F.dead)r.push(F.id);return r}
+function ffSayTo(q,text,snd){if(q===0){if(text)flash(text);if(snd)sfx(snd)}else MP.msg1.push([text||'',snd?SNDN.indexOf(snd):-1,q])}
+function ffSayAll(text,snd){for(const q of ffReq())ffSayTo(q,text,snd)}
+function ffPauseAct(s,op){if(S.over||!MP.ff||MP.role!=='host')return;const now=performance.now(),req=ffReq();if(!req.includes(s))return;
+  MP.cd=MP.cd||{};let pq=MP.pq;
+  if(op==='ask'){
+    if(pq){if(pq.want===!S.paused&&!pq.yes.includes(s))pq.yes.push(s)}
+    else{if(now<(MP.cd[s]||0)){ffSayTo(s,`Повторить можно через ${Math.ceil((MP.cd[s]-now)/1000)} с`,'deny');return}
+      pq=MP.pq={by:s,want:!S.paused,yes:[s],t:now};for(const q of req)if(q!==s)ffSayTo(q,null,'warn')}}
+  else if(!pq)return;
+  else if(op==='yes'){if(!pq.yes.includes(s))pq.yes.push(s)}
+  else if(op==='no'){if(s===pq.by){MP.cd[s]=now+5000;MP.pq=null}else{MP.cd[pq.by]=now+10000;ffSayTo(pq.by,`${PNAME(s)} отказался${pq.want?' от паузы':' продолжать, ещё подождать'}`,'deny');MP.pq=null}}
+  else if(op==='cancel'){if(s===pq.by){MP.cd[s]=now+5000;MP.pq=null}}
+  ffPauseCheck();ui()}
+function ffPauseCheck(){const pq=MP.pq;if(!pq)return;const req=ffReq();pq.yes=pq.yes.filter(q=>req.includes(q));
+  if(!req.length||req.every(q=>pq.yes.includes(q))){MP.pq=null;MP.cd={};setPaused(pq.want);if(!pq.want)ffSayAll('Игра продолжается');ui()}}
+function ffLeft(F){if(!F||!F.human||F.dead)return;F.human=false;F.elf=F.elf||0;flash(`${fname(F.id)} вышел из игры, его базу ведёт компьютер`);MP.msg1.push([`Игрок ${F.id+1} вышел из игры, его базу ведёт компьютер`,-1]);ffCheck()}
+function ffCard(win,w){sfx(win?'win':'lose');
+  const t=S.t,tm=`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+  showCard(`<h2>${win?'Победа':'Поражение'}</h2><p>${win?'Ты остался последним.':(w>=0?`Победил Игрок ${w+1}.`:'Победителя нет.')} Время боя: <b>${tm}</b>.</p><button class="primary" id="again">В меню</button>`);
+  $('again').onclick=mpToMenu}
+// the starting base of a person's faction: the same as yours, HQ, a factory and two guns
+function genHumanBase(F){const T=TR[F.id];CF=F.id;try{
+  let hq=null;for(let i=0;i<400&&!hq;i++){const c=T.c0+Math.floor(rnd(2,T.c1-T.c0-6)),r=T.r0+Math.floor(rnd(1,T.r1-T.r0-4));if(fits('hq',c,r,1)&&roomy('hq',c,r))hq=place('hq',c,r,1)}
+  if(!hq)hq=place('hq',T.c0+8,T.r0+7,1);
+  const near=(type,dx0,dx1)=>{const t=TYPES[type];for(let i=0;i<300;i++){const c=Math.round(hq.cx/CELL+rnd(dx0,dx1)-t.w/2),r=Math.round(hq.cy/CELL+rnd(-3,3)-t.h/2);
+    if(fits(type,c,r,1)&&(i>200||roomy(type,c,r)))return place(type,c,r,1)}return null};
+  near('factory',-4,-1)||near('factory',-4,4);near('gun',1,5);near('gun',1,5)}finally{CF=null}}
+const priceF=(t,f)=>Math.round(TYPES[t].cost*(1+TYPES[t].k*[1,1,.6,.45][NE]*S.b.filter(b=>b.type===t&&b.side===1&&b.f===f).length)/5)*5;
+// a command from the guest who runs faction F; paid from the faction's treasury
+function ffAct(F,c){if(!F||!F.human||F.dead||S.over||!c||typeof c!=='object')return null;
+  const say1=(t,k)=>MP.msg1.push([t||'',k?SNDN.indexOf(k):-1,F.id]),B=id=>S.b.find(b=>b.id===id&&b.side===1&&b.f===F.id);
+  if(c.a==='pause'){ffPauseAct(F.id,c.op);return null}
+  if(S.paused){say1('Игра на паузе','deny');return null}
+  switch(c.a){
+    case 'build':{const t=c.t;if(!ORDER.includes(t))return null;const cc=c.c|0,rr=c.r|0,cost=priceF(t,F.id);let ok;CF=F.id;try{ok=fits(t,cc,rr,1)}finally{CF=null}
+      if(!ok){say1('Здесь не помещается','deny');return null}
+      if(F.em<cost){say1(`Не хватает ${Math.ceil(cost-F.em)} кр`,'deny');return null}
+      F.em-=cost;const b=place(t,cc,rr,1);b.spent=cost;say1(null,'build');return b}
+    case 'up':{const b=B(c.id);if(!b||b.lvl>=3)return null;const uc=upCost(b);if(F.em<uc){say1('Не хватает денег','deny');return null}
+      F.em-=uc;b.spent=(b.spent||0)+uc;const f=b.hp/maxHp(b);b.lvl++;b.hp=Math.min(maxHp(b),maxHp(b)*f+maxHp(b)*.2);say1(null,'upgrade');return b}
+    case 'rep':{const b=B(c.id);if(!b)return null;const rc=repCost(b);if(rc<=0||F.em<rc)return null;F.em-=rc;b.hp=maxHp(b);say1(null,'build');return b}
+    case 'sell':{const b=B(c.id);if(!b||b.type==='hq')return null;F.em+=Math.round((b.spent||0)*.5);removeB(b);say1(null,'sell');return true}
+    case 'repall':{const pr={hq:0,sam:1,gun:2,radar:3,ew:4};let n=0,sp=0;
+      for(const b of S.b.filter(b=>b.side===1&&b.f===F.id&&b.hp<maxHp(b)).sort((a,b)=>(pr[a.type]??5)-(pr[b.type]??5))){const rc=repCost(b);if(rc<=0)continue;
+        if(F.em>=rc){F.em-=rc;sp+=rc;b.hp=maxHp(b);n++}else{if(F.em>=1){b.hp=Math.min(maxHp(b),b.hp+F.em/.8);sp+=F.em;F.em=0;n++}break}}
+      say1(n?`Починено зданий: ${n} · −${Math.round(sp)} кр`:'Всё цело',n?'build':'deny');return true}
+    case 'strike':{const tg=S.b.find(b=>b.id===c.id);if(!tg||(tg.side===1&&tg.f===F.id)||!LAUNCH.includes(c.s))return null;
+      if(tg.type==='hq'&&(c.s==='blaunch'||c.s==='hlaunch'))return null;
+      const ls=S.b.filter(b=>b.side===1&&b.f===F.id&&b.type===c.s&&b.ammo>=1),ready=ls.reduce((a,b)=>a+Math.floor(b.ammo),0),n=Math.min(clamp(c.n|0,1,99),ready);
+      if(n<1){say1('Нет готовых пусковых','deny');return null}
+      const vf=tg.side===1?tg.f:0,step=c.s==='blaunch'||c.s==='hlaunch'?.45:.35;
+      S.fq=S.fq||[];for(let i=0;i<n;i++)S.fq.push({k:MUN[c.s],t:S.t+i*step,tgt:tg,fx:tg.cx,fy:tg.cy,f:F.id,vf,g:0});S.fq.sort((a,b)=>a.t-b.t);
+      say1(`Пуск: ${n} × ${ARS[c.s].toLowerCase()} по цели «${T(tg).name}»`);return n}
+  }
+  return null}
+// ----- lobby of an online 1x1x1(x1) room
+const ffJoined=()=>Object.keys(MP.uids).length;
+function ffLobbySend(){if(MP.net)MP.net.send('start',{v:1,ff:1,lb:1,mode:MP.ffMode,sl:MP.uids})}
+function ffLobbyUI(){const N=MODES[MP.ffMode].ne,j=ffJoined();
+  showCard(`<h2>Комната ${MP.code}</h2><p>${MODES[MP.ffMode].name}: ты и до ${N} друзей. Друзья вводят этот код в «Игра с другом» и нажимают «Войти». Места, которые никто не занял, достанутся компьютеру.</p><div class="bigcode">${MP.code}</div><p>Подключено друзей: <b>${j}</b> из ${N}</p><button class="primary" id="ffGo"${j?'':' disabled'}>Начать игру</button><button id="lbNo">Отмена</button>`);
+  $('lbNo').onclick=()=>{if(MP.net)MP.net.send('bye',{});mpReset();intro()};
+  $('ffGo').onclick=ffStart}
+function ffStart(){if(MP.go||!ffJoined())return;
+  const msg={v:1,ff:1,go:1,mode:MP.ffMode,df:diff,sl:MP.uids};
+  MP.net.send('start',msg);setTimeout(()=>MP.net&&MP.net.send('start',msg),400);setTimeout(()=>MP.net&&MP.net.send('start',msg),1200);
+  coBegin('host',msg)}
+function ffLobbyGuest(d){const j=d.sl?Object.keys(d.sl).length:1;
+  showCard(`<h2>Комната ${MP.code}</h2><p>Ты — <b>Игрок ${MP.slot+1}</b>, режим ${MODES[MP.ffMode].name}. Ждём, когда хозяин комнаты начнёт игру. Подключено друзей: <b>${j}</b>.</p><button id="lbNo">Выйти</button>`);
+  $('lbNo').onclick=()=>{if(MP.net)MP.net.send('bye',{});mpReset();intro()}}
+function ffHost(tp,d,peer){
+  if(tp==='hello'){if(MP.go)return;const u=d&&d.u;if(!u||typeof u!=='string')return;let sl=MP.uids[u];
+    if(!sl){const used=Object.values(MP.uids),N=MODES[MP.ffMode].ne;for(let k=1;k<=N;k++)if(!used.includes(k)){sl=k;break}if(!sl)return;MP.uids[u]=sl}
+    MP.peers[peer]=sl;MP.lastBy[sl]=performance.now();MP.lastRx=performance.now();ffLobbySend();ffLobbyUI();return}
+  const sl=MP.peers[peer];if(!sl)return;MP.lastBy[sl]=performance.now();MP.lastRx=performance.now();
+  if(!MP.go){if(tp==='bye'){for(const u in MP.uids)if(MP.uids[u]===sl)delete MP.uids[u];delete MP.peers[peer];ffLobbySend();ffLobbyUI()}return}
+  const F=S.F[sl-1];
+  if(tp==='cmd'&&!S.over)ffAct(F,d);else if(tp==='bye'&&!S.over)ffLeft(F)}
+function coLeft(why){const A=S.A;if(A&&A.human){A.human=false;flash(why||'Союзник вышел из игры. Его базу ведёт компьютер')}}
 // the host applies an action for side s; everything the guest sends is checked here
 function doAct(s,c){
   if(!c||typeof c!=='object'||S.over)return null;
   if(c.a==='pause'){if(MP.on)pauseAct(s,c.op,!!c.want);return null}
-  if(MP.on&&S.paused){say(s,'Игра на паузе','deny');return null}
+  if((MP.on||MP.ff)&&S.paused){say(s,'Игра на паузе','deny');return null}
   const mon=()=>s?S.money1:S.money,pay=v=>{if(s)S.money1-=v;else{S.money-=v;if(v>0)S.spentT=(S.spentT||0)+v}},B=id=>S.b.find(b=>b.id===id);
   switch(c.a){
     case 'build':{const t=c.t;if(!ORDER.includes(t))return null;const cc=c.c|0,rr=c.r|0,cost=price(t,s);
       if(!fits(t,cc,rr,s)){say(s,'Здесь не помещается','deny');return null}
       if(mon()<cost){say(s,`Не хватает ${Math.ceil(cost-mon())} кр`,'deny');return null}
       pay(cost);const b=place(t,cc,rr,s);b.spent=cost;MP.dirty=true;say(s,null,'build');return b}
-    case 'up':{const b=B(c.id);if(!b||b.side!==s||b.lvl>=3)return null;const uc=upCost(b);if(mon()<uc){say(s,'Не хватает денег','deny');return null}
+    case 'up':{const b=B(c.id);if(!b||b.side!==s||!!b.ally!==AL||b.lvl>=3)return null;const uc=upCost(b);if(mon()<uc){say(s,'Не хватает денег','deny');return null}
       pay(uc);b.spent+=uc;const f=b.hp/maxHp(b);b.lvl++;b.hp=Math.min(maxHp(b),maxHp(b)*f+maxHp(b)*.2);MP.dirty=true;say(s,null,'upgrade');return b}
-    case 'rep':{const b=B(c.id);if(!b||b.side!==s)return null;const rc=repCost(b);if(rc<=0||mon()<rc)return null;pay(rc);b.hp=maxHp(b);MP.dirty=true;say(s,null,'build');return b}
-    case 'sell':{const b=B(c.id);if(!b||b.side!==s||b.type==='hq')return null;pay(-Math.round(b.spent*.5));removeB(b);if(menuB===b)closeMenu();MP.dirty=true;say(s,null,'sell');return true}
+    case 'rep':{const b=B(c.id);if(!b||b.side!==s||!!b.ally!==AL)return null;const rc=repCost(b);if(rc<=0||mon()<rc)return null;pay(rc);b.hp=maxHp(b);MP.dirty=true;say(s,null,'build');return b}
+    case 'sell':{const b=B(c.id);if(!b||b.side!==s||!!b.ally!==AL||b.type==='hq')return null;pay(-Math.round(b.spent*.5));removeB(b);if(menuB===b)closeMenu();MP.dirty=true;say(s,null,'sell');return true}
     case 'repall':repairAllOf(s);return true;
+    case 'gift':{if(s||!ALLYM()||!S.A||S.A.dead)return null;const v=Math.min(Math.max(c.v|0,1),Math.floor(S.money));
+      if(v<=0){say(s,'Нечего передавать','deny');return null}S.money-=v;S.A.em+=v;say(s,`Союзнику передано ${v}`,'build');return true}
     case 'strike':{const b=B(c.id);if(!b||b.side===s||!LAUNCH.includes(c.s))return null;if(b.type==='hq'&&(c.s==='blaunch'||c.s==='hlaunch'))return null;
       const n=strike(c.s,b,clamp(c.n|0,1,99),s,c.fake?B(c.fake):null);MP.dirty=true;
       if(n)say(s,`Пуск: ${n} × ${ARS[c.s].toLowerCase()} по цели «${T(b).name}»`);return n}
@@ -2039,77 +2316,111 @@ function joiner(recv){const buf={};return(tp,x,peer)=>{if(!x||typeof x!=='object
 function byteSlices(s,lim){const out=[];let st=0,b=0;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i),k=c===34||c===92?2:c<32?6:c<128?1:c<0x800?2:3;if(b+k>lim){out.push(s.slice(st,i));st=i;b=0}b+=k}out.push(s.slice(st));return out}
 function loadPeerJS(){if(window.Peer)return Promise.resolve();return new Promise((res,rej)=>{const urls=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'];let i=0;
   const next=()=>{if(i>=urls.length)return rej(new Error('peerjs'));const s=document.createElement('script');s.src=urls[i++];s.onload=()=>window.Peer?res():next();s.onerror=next;document.head.appendChild(s)};next()})}
-async function netOpen(code,role,recv){
-  const name='ss-'+code.toLowerCase();let room=null;
-  try{if(window.claude&&typeof window.claude.use==='function')room=await window.claude.use('room')}catch(e){}
-  if(room){
-    const r=await room.join(name);let seq=0;const join=joiner(recv);
-    for(const tp of NET_T)r.on(tp,m=>{if(!m.sameTab)join(tp,m.data,m.peer)});
-    const fail=e=>{if(e&&e.code==='not_permitted')MP.err='perm'};
-    // send() returns how many messages it cost: the room drops everything past about 40 a second
-    return{kind:'room',send(tp,d){const parts=byteSlices(JSON.stringify(d),3600);
-      if(parts.length===1){r.emit(tp,{d:parts[0]}).catch(fail);return 1}const q=++seq;parts.forEach((p,i)=>r.emit(tp,{q,i,n:parts.length,d:p}).catch(fail));return parts.length},
-      close(){try{r.leave()}catch(e){}}};
-  }
+// Two transports run side by side: the claude.ai room (when this viewer is allowed to use it) and PeerJS/WebRTC.
+// A friend on an iPhone often has no room (public link, no interact rights, app webview) and a desktop host does, so a single choice made per device
+// would leave them on different channels forever. Both sides open everything they can; messages go out on every channel until the other side has answered on one of them.
+function openRoom(room,name,recv){return(async()=>{
+  const r=await room.join(name);let seq=0;const join=joiner(recv);
+  for(const tp of NET_T)r.on(tp,m=>{if(!m.sameTab)join(tp,m.data,m.peer)});
+  const fail=e=>{if(e&&e.code==='not_permitted')MP.err='perm'};
+  // send() returns how many messages it cost: the room drops everything past about 40 a second
+  return{kind:'room',send(tp,d){const parts=byteSlices(JSON.stringify(d),3600);
+    if(parts.length===1){r.emit(tp,{d:parts[0]}).catch(fail);return 1}const q=++seq;parts.forEach((p,i)=>r.emit(tp,{q,i,n:parts.length,d:p}).catch(fail));return parts.length},
+    close(){try{r.leave()}catch(e){}}}})()}
+function openPeer(code,role,recv){return(async()=>{
   await loadPeerJS();
   return new Promise((res,rej)=>{
-    const peer=role==='host'?new Peer('skyshield-'+code.toLowerCase()):new Peer();let conn=null,done=false;
+    const peer=role==='host'?new Peer('skyshield-'+code.toLowerCase(),PEERCFG):new Peer(PEERCFG);let conn=null,done=false;const conns=[];
     let seq=0;const join=joiner(recv);
-    const T={kind:'peer',send(tp,d){if(conn&&conn.open)try{const parts=byteSlices(JSON.stringify(d),12000);
-      if(parts.length===1)conn.send({tp,d:parts[0]});else{const q=++seq;parts.forEach((p,i)=>conn.send({tp,q,i,n:parts.length,d:p}))}}catch(e){}return 1},close(){try{peer.destroy()}catch(e){}}};
-    const wire=c=>{c.on('data',x=>{if(x&&typeof x.tp==='string')join(x.tp,x,c.peer)});c.on('close',()=>{if(conn===c)recv('bye',{},c.peer)})};
+    const T={kind:'peer',send(tp,d){for(const cn of conns)if(cn.open)try{const parts=byteSlices(JSON.stringify(d),12000);
+      if(parts.length===1)cn.send({tp,d:parts[0]});else{const q=++seq;parts.forEach((p,i)=>cn.send({tp,q,i,n:parts.length,d:p}))}}catch(e){}return 1},close(){try{peer.destroy()}catch(e){}}};
+    const wire=c=>{c.on('data',x=>{if(x&&typeof x.tp==='string')join(x.tp,x,c.peer)});c.on('close',()=>{if(MP.ff||conn===c)recv('bye',{},c.peer)})};
     peer.on('error',e=>{if(!done){done=true;rej(e)}});
-    if(role==='host'){peer.on('open',()=>{done=true;res(T)});peer.on('connection',c=>{if(conn&&conn.open){c.on('open',()=>c.close());return}conn=c;wire(c)})}
-    else{peer.on('open',()=>{conn=peer.connect('skyshield-'+code.toLowerCase(),{serialization:'json',reliable:true});wire(conn);conn.on('open',()=>{if(!done){done=true;res(T)}})});
+    if(role==='host'){peer.on('open',()=>{done=true;res(T)});peer.on('connection',c=>{if(MP.ff){conns.push(c);wire(c);return}if(conn&&conn.open){c.on('open',()=>c.close());return}conn=c;conns.push(c);wire(c)})}
+    else{peer.on('open',()=>{conn=peer.connect('skyshield-'+code.toLowerCase(),{serialization:'json',reliable:true});conns.push(conn);wire(conn);conn.on('open',()=>{if(!done){done=true;res(T)}})});
       setTimeout(()=>{if(!done){done=true;rej(new Error('timeout'))}},20000)}
-  });
+  })})()}
+// explicit STUN + TURN so that phones on mobile networks (strict NAT) can still reach each other
+const PEERCFG={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},
+  {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}],sdpSemantics:'unified-plan',iceCandidatePoolSize:4}};
+async function netOpen(code,role,recv){
+  const name='ss-'+code.toLowerCase();let room=null;
+  try{if(window.claude&&typeof window.claude.use==='function')room=await Promise.race([window.claude.use('room'),new Promise(r=>setTimeout(()=>r(null),4000))])}catch(e){}
+  const ts=[];let route=null;
+  // once the chosen peer id has spoken on a channel, keep using only that one (a 2-player duel); free-for-all hosts keep talking on all of them
+  const rv=t=>(tp,d,peer)=>{recv(tp,d,peer);if(MP.peer&&peer===MP.peer&&!route&&!MP.ff&&tp!=='bye'){route=ts.find(x=>x.kind===t)||null}};
+  const T={kind:'multi',send(tp,d){let n=1;const l=route&&!MP.ff?[route]:ts;for(const t of l)n=Math.max(n,t.send(tp,d)||1);return n},
+    close(){ts.forEach(t=>{try{t.close()}catch(e){}})}};
+  const jobs=[];
+  if(room)jobs.push(openRoom(room,name,rv('room')));
+  jobs.push(openPeer(code,role,rv('peer')));
+  return new Promise((res,rej)=>{let ok=false,bad=0,first=null;
+    jobs.forEach(j=>j.then(t=>{ts.push(t);if(!ok){ok=true;res(T)}},e=>{if(!first||(e&&e.type==='peer-unavailable'))first=e;if(++bad===jobs.length&&!ok)rej(first)}))})
 }
 
 // ----- lobby
 function genCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=A[Math.floor(Math.random()*A.length)];return s}
 function mpReset(){try{MP.net&&MP.net.close()}catch(e){}clearInterval(MP.helloI);
-  Object.assign(MP,{on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],wait:false,winner:null,err:null,pend:null,req:-1});
-  if(MP.saveNE){NE=MP.saveNE;MP.saveNE=null}}
-function mpToMenu(){if(MP.on&&!S.over&&MP.net)MP.net.send('bye',{});mpReset();newGame();CAM.user=false;resize();intro();ui()}
+  Object.assign(MP,{pq:null,fpq:null,ff:false,slot:0,uids:{},peers:{},lastBy:{},ffMode:null,co:false,go:false,dead:false,on:false,role:null,code:'',net:null,peer:null,mir:false,ev:[],msg1:[],shotQ:[],wait:false,winner:null,err:null,pend:null,req:-1});
+  TRSWAP=0;FFH=new Set();if(MP.saveNE){NE=MP.saveNE;MP.saveNE=null}if(MP.saveMODE){MODE=MP.saveMODE;MP.saveMODE=null}if(MP.saveDiff){diff=MP.saveDiff;MP.saveDiff=null}}
+function mpToMenu(){if(NETON()&&!S.over&&MP.net)MP.net.send('bye',{});mpReset();newGame();CAM.user=false;resize();intro();ui()}
 function lobby(title,body){showCard(`<h2>${title}</h2>${body}<p class="hint" id="lbSt"></p><button id="lbNo">Отмена</button>`);$('lbNo').onclick=()=>{mpReset();intro()}}
 const lbSt=t=>{const e=$('lbSt');if(e)e.textContent=t};
 const netErr=e=>e&&e.type==='peer-unavailable'||e&&/timeout/.test(e.message||'')?'Комната не найдена. Проверь код и что друг ждёт на экране с кодом.':
   e&&e.type==='unavailable-id'?'Такой код уже занят, создай комнату ещё раз.':
   e&&/peerjs/.test(e.message||'')?'Не удалось загрузить сетевой модуль. Проверь интернет.':'Не удалось подключиться'+(e&&e.code?` (${e.code})`:'')+'. Попробуй ещё раз.';
-async function mpCreate(){
-  mpReset();const code=genCode();MP.code=code;MP.role='host';MP.pend=code;
-  lobby('Комната создана',`<p>Отправь этот код другу. Пусть откроет игру, введёт код в «Игра с другом» и нажмёт «Войти».</p><div class="bigcode">${code}</div>`);
+async function mpCreate(co){
+  mpReset();const code=genCode();MP.code=code;MP.role='host';MP.pend=code;MP.co=co===true;MP.ff=typeof co==='string';MP.ffMode=MP.ff?co:null;MP.uids={};MP.peers={};MP.lastBy={};
+  lobby('Комната создана',`<p>Отправь этот код другу. Пусть откроет игру, введёт код в «Игра с другом» и нажмёт «Войти».${co===true?' Друг станет твоим союзником: он получит нижнюю половину твоего берега, а против вас будут два компьютера.':''}</p><div class="bigcode">${code}</div>`);
   lbSt('Подключаюсь…');
-  try{const n=await netOpen(code,'host',mpRecv);if(MP.pend!==code){n.close();return}MP.net=n;lbSt('Ждём друга…')}
+  try{const n=await netOpen(code,'host',mpRecv);if(MP.pend!==code){n.close();return}MP.net=n;lbSt('Ждём друга…');if(MP.ff)ffLobbyUI()}
   catch(e){if(MP.pend===code)lbSt(netErr(e))}}
 async function mpJoin(code){
-  mpReset();MP.code=code;MP.role='guest';MP.pend=code;
+  mpReset();MP.code=code;MP.role='guest';MP.pend=code;MP.uid=Math.random().toString(36).slice(2,10);
   lobby('Подключение',`<p>Комната <b>${code}</b>.</p>`);lbSt('Ищу комнату…');
   try{const n=await netOpen(code,'guest',mpRecv);if(MP.pend!==code){n.close();return}MP.net=n}
   catch(e){if(MP.pend===code)lbSt(netErr(e));return}
   let tries=0;lbSt('Стучусь к другу…');
-  MP.helloI=setInterval(()=>{if(MP.on||MP.pend!==code){clearInterval(MP.helloI);return}
+  MP.helloI=setInterval(()=>{if(NETON()||MP.pend!==code){clearInterval(MP.helloI);return}
     if(++tries>30){clearInterval(MP.helloI);lbSt(MP.err==='perm'?'Нет прав на игру в этой ссылке. Друг должен выдать доступ «может взаимодействовать» (не только просмотр).':'Комната не отвечает. Проверь код и что друг ждёт на экране с кодом.');return}
-    MP.net.send('hello',{v:1})},800);
-  MP.net.send('hello',{v:1})}
+    MP.net.send('hello',{v:1,u:MP.uid})},800);
+  MP.net.send('hello',{v:1,u:MP.uid})}
 function mpBegin(role){
   clearInterval(MP.helloI);MP.on=true;MP.role=role;MP.mir=role==='guest';MP.pend=null;if(MP.saveNE==null)MP.saveNE=NE;NE=1;
   Object.assign(MP,{ev:[],msg1:[],shotQ:[],lt:0,dirty:true,wait:false,winner:null,lastRx:performance.now(),snapT:0,bldT:9,pingT:0,sparks:0,gotB:false,req:-1,cd:[0,0],reqT:0,asked:0,sn:0,rn:0,gap:.125,sentB:new Map()});
   newGame();S.started=true;S.speed=1;CAM.user=false;resize();hideCard();audioInit();ui();
   flash(role==='host'?'Друг подключился. В бой!':'Подключено. В бой!');sfx('win')}
+function coBegin(role,d){
+  clearInterval(MP.helloI);MP.role=role;MP.co=true;MP.go=true;MP.mir=false;MP.pend=null;
+  if(MP.saveNE==null)MP.saveNE=NE;if(MP.saveMODE==null)MP.saveMODE=MODE;if(MP.saveDiff==null)MP.saveDiff=diff;
+  {const md=MP.ff?(MP.ffMode||'ffa4'):'team22';MODE=md;NE=MODES[md].ne}if(d&&DIFF[d.df])diff=d.df;TRSWAP=MP.ff&&role==='guest'?MP.slot:0;if(MP.ff&&role==='host')FFH=new Set(Object.values(MP.uids));
+  Object.assign(MP,{ev:[],msg1:[],shotQ:[],lt:0,dirty:true,wait:false,winner:null,dead:false,lastRx:performance.now(),snapT:0,bldT:9,pingT:0,sparks:0,gotB:false,req:-1,cd:[0,0],reqT:0,asked:0,sn:0,rn:0,gap:.125,sentB:new Map()});
+  newGame();if(role==='host'&&S.A){S.A.human=true;S.A.em=S.money}
+  S.started=true;S.speed=1;CAM.user=false;resize();hideCard();audioInit();ui();
+  flash(MP.ff?'Игра началась. Уничтожь штабы соперников':role==='host'?'Друг подключился. Он держит нижнюю половину берега':'Подключено. Твоя база внизу, база друга сверху');sfx('win')}
+function coCard(win){sfx(win?'win':'lose');
+  const t=S.t,tm=`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+  showCard(`<h2>${win?'Победа':'Поражение'}</h2><p>${win?'Вы с союзником разгромили обоих противников':'Оба ваших штаба уничтожены'} на волне <b>${S.wave}</b>. Время боя: <b>${tm}</b>.</p><button class="primary" id="again">В меню</button>`);
+  $('again').onclick=mpToMenu}
 function mpRecv(tp,d,peer){
   if(MP.role==='host'){
-    if(tp==='hello'){if(MP.peer&&MP.peer!==peer)return;MP.peer=peer;MP.net.send('start',{v:1});if(!MP.on)mpBegin('host');MP.lastRx=performance.now();return}
+    if(MP.ff){ffHost(tp,d,peer);return}
+    if(tp==='hello'){if(MP.peer&&MP.peer!==peer)return;MP.peer=peer;MP.net.send('start',MP.co?{v:1,co:1,df:diff}:{v:1});if(MP.co){if(!MP.go)coBegin('host')}else if(!MP.on)mpBegin('host');MP.lastRx=performance.now();return}
     if(peer!==MP.peer)return;MP.lastRx=performance.now();
+    if(MP.co){if(!MP.go)return;if(tp==='cmd'&&!S.over&&S.A&&S.A.human)coAct(d);else if(tp==='bye'&&!S.over)coLeft();return}
     if(tp==='cmd'&&MP.on&&!S.over)doAct(1,d);
     else if(tp==='bye'&&MP.on&&!S.over)mpEnd(0,'Соперник сдался или вышел из игры');
   }else if(MP.role==='guest'){
-    if(tp==='start'){if(!MP.on&&MP.pend){MP.peer=peer;mpBegin('guest')}return}
-    if(peer!==MP.peer||!MP.on)return;MP.lastRx=performance.now();
+    if(tp==='start'){if(MP.on||MP.go||!MP.pend)return;
+      if(d&&d.ff){const sl=d.sl&&d.sl[MP.uid];if(!sl)return;MP.peer=peer;MP.ff=true;MP.co=true;MP.slot=sl;MP.ffMode=d.mode;
+        if(d.go)coBegin('guest',d);else{clearInterval(MP.helloI);ffLobbyGuest(d)}return}
+      MP.peer=peer;if(d&&d.co)coBegin('guest',d);else mpBegin('guest');return}
+    if(peer!==MP.peer||!NETON())return;MP.lastRx=performance.now();
+    if(MP.co){if(tp==='snap')mpApply(d);else if(tp==='bye'&&!S.over){S.over=true;closeMenu();showCard('<h2>Игра окончена</h2><p>Друг вышел из игры.</p><button class="primary" id="again">В меню</button>');$('again').onclick=mpToMenu}return}
     if(tp==='snap')mpApply(d);
     else if(tp==='bye'&&!S.over){S.over=true;MP.req=-1;setPaused(false);mpCard(true,'Соперник вышел из игры')}
   }}
-addEventListener('pagehide',()=>{if(MP.on&&!S.over&&MP.net)MP.net.send('bye',{})});
+addEventListener('pagehide',()=>{if(NETON()&&!S.over&&MP.net)MP.net.send('bye',{})});
 
 // ----- pause by agreement: one player asks, the other answers; the same again to resume. The host holds the state
 // req: which side is asking (-1 nobody). want: true = pause, false = resume
@@ -2126,25 +2437,32 @@ function pauseAct(s,op,want){
   ui()}
 function mpPause(op){const want=!S.paused;
   if(MP.role==='guest'){if(MP.net&&!MP.wait)MP.net.send('cmd',{a:'pause',op,want})}else pauseAct(0,op,want)}
-function askUI(){const bar=$('askbar'),me=MP.role==='guest'?1:0,show=MP.on&&!S.over&&MP.req>=0;bar.hidden=!show;if(!show)return;
+function ffAskUI(bar,pq){const me=MYS(),n=MP.role==='host'?ffReq().length:pq.n,k=MP.role==='host'?pq.yes.filter(q=>ffReq().includes(q)).length:pq.yes.length,i=pq.yes.includes(me),p=S.paused;
+  $('askText').textContent=i?`${pq.want?'Ждём ответа на паузу':'Ждём согласия продолжить'}: согласились ${k} из ${n}`:`${PNAME(pq.by)} ${pq.want?'просит паузу':'предлагает продолжить игру'} (согласились ${k} из ${n})`;
+  $('askYes').hidden=i;$('askYes').textContent=pq.want?'Согласиться':'Продолжить';
+  $('askNo').textContent=i?'Отменить':pq.want?'Отказаться':'Ещё подождать'}
+function ffPauseSend(op){if(MP.role==='host')ffPauseAct(0,op);else MP.net&&MP.net.send('cmd',{a:'pause',op})}
+function askUI(){const bar=$('askbar'),me=MP.role==='guest'?1:0,fpq=MP.ff&&!S.over?FPQ():null,show=fpq?true:MP.on&&!S.over&&MP.req>=0;bar.hidden=!show;if(!show)return;if(fpq){ffAskUI(bar,fpq);return}
   const mine=MP.req===me,p=S.paused;
   $('askText').textContent=mine?(p?'Ждём, когда соперник согласится продолжить…':'Ждём ответа соперника на паузу…'):(p?'Соперник предлагает продолжить игру':'Соперник просит паузу');
   $('askYes').hidden=mine;$('askYes').textContent=p?'Продолжить':'Согласиться';
   $('askNo').textContent=mine?'Отменить':p?'Ещё подождать':'Отказаться'}
-$('askYes').onclick=()=>{mpPause('yes');$('askYes').blur()};
-$('askNo').onclick=()=>{mpPause(MP.req===(MP.role==='guest'?1:0)?'cancel':'no');$('askNo').blur()};
+$('askYes').onclick=()=>{if(MP.ff)ffPauseSend('yes');else mpPause('yes');$('askYes').blur()};
+$('askNo').onclick=()=>{if(MP.ff){const q=FPQ();ffPauseSend(q&&q.yes.includes(MYS())?'cancel':'no')}else mpPause(MP.req===(MP.role==='guest'?1:0)?'cancel':'no');$('askNo').blur()};
 
 // ----- host: up to 8 snapshots a second (fewer when they are big); changed buildings at once, the full list every ~0.6 s
 function mpSendSnap(force){
-  const R=Math.round,o={n:++MP.sn,ps:S.paused?1:0,rq:MP.req,t:R(S.t*10),m:R(S.money1),k:S.kills1,z:S.razed1,br:S.broke1?1:0,
-    e:S.e.map(e=>{const a=[e.id,KN.indexOf(e.kind),e.side,R(e.x),R(e.y),R(e.z),R(e.vx),R(e.vy),R(e.vz),R(e.hp*10),R(e.max*10),(e.state==='fall'?1:0)|(e.jam?2:0)|(e.man?4:0),e.target?e.target.id:0];if(FALLING.has(e.kind))a.push(R(e.g));return a}),
-    p:S.p.filter(p=>p.kind==='int').map(p=>[p.id,p.side,R(p.x),R(p.y),R(p.z),R(p.vx),R(p.vy),R(p.vz)]),
+  const R=Math.round,co=MP.co&&S.A,o={n:++MP.sn,ps:S.paused?1:0,rq:MP.req,t:R(S.t*10),m:co?R(S.A.em):R(S.money1),k:co?S.kills:S.kills1,z:co?S.razed:S.razed1,br:co?(S.A.em<=0?1:0):(S.broke1?1:0),
+    e:S.e.map(e=>{const a=[e.id,KN.indexOf(e.kind),e.side,R(e.x),R(e.y),R(e.z),R(e.vx),R(e.vy),R(e.vz),R(e.hp*10),R(e.max*10),(e.state==='fall'?1:0)|(e.jam?2:0)|(e.man?4:0),e.target?e.target.id:0];a.push(FALLING.has(e.kind)?R(e.g):0);a.push(e.side?(e.f||1):0);return a}),
+    p:S.p.filter(p=>p.kind==='int').map(p=>[p.id,p.side,R(p.x),R(p.y),R(p.z),R(p.vx),R(p.vy),R(p.vz),p.side?(p.f||1):0]),
     g:S.b.filter(b=>b.shots).map(b=>{const a=[b.id,R(b.ang*100),b.shots];b.shots=0;return a}),
     ev:MP.ev.splice(0),ms:MP.msg1.splice(0)};
   MP.sparks=0;
-  const row=b=>{const st=stats(b);return[b.id,TN.indexOf(b.type),b.side,b.c,b.r,b.lvl,R(b.hp),R((b.ammo||0)*10)/10,R((b.rl||0)*10),R(b.ang*100),st.heatCap?R((b.heat||0)/st.heatCap*100):0,b.hot?1:0,R(b.spent||0)]};
+  if(co)o.co={w:S.wave,ph:S.phase==='build'?0:1,tm:R(S.timer*10),hm:R(S.money),ad:S.A.dead?1:0,fd:S.F.map(F=>F.dead?1:0),pr:S.prios.map(e=>e.id),qn:Math.min(99,S.q.length)};
+  if(MP.ff)o.ff={w:S.wave,ph:S.phase==='build'?0:1,tm:R(S.timer*10),pm:[R(S.money),...S.F.map(F=>R(F.em))],pd:[S.hostDead?1:0,...S.F.map(F=>F.dead?1:0)],qn:Math.min(99,S.q.length),pq:MP.pq?[MP.pq.by,MP.pq.want?1:0,MP.pq.yes,ffReq().length]:0};
+  const row=b=>{const st=stats(b);return[b.id,TN.indexOf(b.type),b.side,b.c,b.r,b.lvl,R(b.hp),R((b.ammo||0)*10)/10,R((b.rl||0)*10),R(b.ang*100),st.heatCap?R((b.heat||0)/st.heatCap*100):0,b.hot?1:0,R(b.spent||0),b.ally?1:0,b.f|0]};
   const key=b=>b.lvl+'|'+R(b.spent||0)+'|'+(b.hp>=maxHp(b)?1:0);
-  if(force||MP.bldT>.6){MP.dirty=false;MP.bldT=0;o.b=S.b.map(row);MP.sentB=new Map(S.b.map(b=>[b.id,key(b)]))}
+  if(force||MP.bldT>(MP.co?.35:.6)){MP.dirty=false;MP.bldT=0;o.b=S.b.map(row);MP.sentB=new Map(S.b.map(b=>[b.id,key(b)]))}
   else if(MP.dirty){MP.dirty=false; // something was built, upgraded, repaired or sold: send only that
     const live=new Set(S.b.map(b=>b.id)),bx=[...MP.sentB.keys()].filter(id=>!live.has(id)),ch=S.b.filter(b=>MP.sentB.get(b.id)!==key(b));
     o.bu=ch.map(row);o.bx=bx;for(const b of ch)MP.sentB.set(b.id,key(b));for(const id of bx)MP.sentB.delete(id)}
@@ -2152,6 +2470,9 @@ function mpSendSnap(force){
   return MP.net.send('snap',o)}
 function mpTick(dt){
   const now=performance.now();
+  if(MP.ff&&MP.role==='host'&&MP.go&&MP.pq){ffPauseCheck();if(MP.pq&&now-MP.pq.t>20000){const by=MP.pq.by;MP.pq=null;MP.cd=MP.cd||{};ffSayTo(by,'Не все ответили на паузу','deny');ui()}}
+  if(MP.ff&&MP.role==='host'&&MP.go)for(const k in MP.lastBy){const F=S.F[k-1];if(F&&F.human&&now-MP.lastBy[k]>15000)ffLeft(F)}
+  if(MP.co&&MP.role==='host'&&S.A&&S.A.human&&now-MP.lastRx>12000)coLeft('Связь с союзником потеряна. Его базу ведёт компьютер');
   if(MP.role==='host'&&MP.net){MP.snapT+=dt;MP.bldT+=dt;
     if(MP.req>=0&&!S.paused&&now-MP.reqT>20000){const by=MP.req;MP.req=-1;say(by,'Соперник не ответил на паузу','deny')}
     // stay at about 24 messages a second, well under the room's limit
@@ -2159,17 +2480,17 @@ function mpTick(dt){
   if(MP.role==='guest'&&MP.net&&!S.over){MP.pingT+=dt;if(MP.pingT>1){MP.pingT=0;MP.net.send('ping',{})}}
   const w=!S.over&&now-MP.lastRx>6000;if(w!==MP.wait){MP.wait=w;ui()}}
 // during a pause people switch to other apps; the animation loop stops then, so keep the link alive from a timer
-setInterval(()=>{if(!document.hidden||!MP.on||!MP.net||S.over||!S.paused)return;if(MP.role==='host')mpSendSnap();else MP.net.send('ping',{})},1500);
+setInterval(()=>{if(!document.hidden||!NETON()||!MP.net||S.over||!S.paused)return;if(MP.role==='host')mpSendSnap();else MP.net.send('ping',{})},1500);
 
 // ----- guest: rebuild the mirrored world from snapshots (x → WW−x, side → 1−side) and animate between them
 function mpApply(o){
   if(o.n<=MP.rn)return;MP.rn=o.n; // an older snapshot that arrived late
-  const W=WW;S.t=o.t/10;S.money=o.m;S.kills=o.k;S.razed=o.z;S.broke=!!o.br;
+  const W=WW,CO=MP.co,FF=MP.ff,pi=q=>MP.slot&&q===MP.slot?0:q===0?MP.slot:q,fs=q=>CO?q:1-q,fx=q=>CO?q:W-q;S.t=o.t/10;S.money=o.m;S.kills=o.k;S.razed=o.z;S.broke=!!o.br;
   const rq=o.rq??-1,changed=rq!==MP.req||!!o.ps!==S.paused;MP.req=rq;setPaused(!!o.ps);if(changed)ui();
   if(o.b||o.bu){const old=new Map(S.b.map(b=>[b.id,b]));
     const make=a=>{const type=TN[a[1]],t=TYPES[type];if(!t)return null;let b=old.get(a[0]);if(!b||b.type!==type)b={id:a[0],type,w:t.w,h:t.h,cd:0,hitT:-99};
-      const side=1-a[2],c=COLS-a[3]-t.w;if(b.hp!=null&&a[6]<b.hp-.5)b.hitT=S.t;Object.assign(b,{side,f:side?1:0,c,r:a[4],lvl:a[5],hp:a[6],ammo:a[7],rl:a[8]/10,ang:Math.PI-a[9]/100,hot:!!a[11],spent:a[12],cx:(c+t.w/2)*CELL,cy:(a[4]+t.h/2)*CELL});
-      if(type==='gun')b.heat=a[10]/100*stats(b).heatCap;return b};
+      const ow=FF?pi(a[2]?(a[14]||1):0):0,side=FF?(ow?1:0):fs(a[2]),c=CO?a[3]:COLS-a[3]-t.w;if(b.hp!=null&&a[6]<b.hp-.5)b.hitT=S.t;Object.assign(b,{side,f:side?1:0,c,r:a[4],lvl:a[5],hp:a[6],ammo:a[7],rl:a[8]/10,ang:CO?a[9]/100:Math.PI-a[9]/100,hot:!!a[11],spent:a[12],cx:(c+t.w/2)*CELL,cy:(a[4]+t.h/2)*CELL});
+      if(FF){b.ally=false;b.f=ow}else if(CO){b.ally=!side&&!a[13];b.f=side?(a[14]||1):b.ally?-1:0}if(type==='gun')b.heat=a[10]/100*stats(b).heatCap;return b};
     if(o.b)S.b=o.b.map(make).filter(Boolean);
     else{const all=new Map(old);for(const id of o.bx||[])all.delete(id);for(const a of o.bu){const b=make(a);if(b)all.set(b.id,b)}S.b=[...all.values()]}
     MP.hqPos=MP.hqPos||{};for(const b of S.b)if(b.type==='hq')MP.hqPos[b.side]={x:b.cx,y:b.cy};
@@ -2177,25 +2498,36 @@ function mpApply(o){
     if(!MP.gotB&&o.b){MP.gotB=true;CAM.user=false;resize()}}
   const bid=new Map(S.b.map(b=>[b.id,b])),old=new Map(S.e.map(e=>[e.id,e]));
   S.e=(o.e||[]).map(a=>{const kind=KN[a[1]];if(!EN[kind])return null;let e=old.get(a[0]);const fresh=!e;if(!e)e={id:a[0],kind,ph:rnd(0,6),pow:1};
-    const x=W-a[3],y=a[4],z=a[5];
+    const x=fx(a[3]),y=a[4],z=a[5];
     if(fresh||hyp(x-e.x,y-e.y,z-e.z)>60){e.x=x;e.y=y;e.z=z}else{e.x+=(x-e.x)*.5;e.y+=(y-e.y)*.5;e.z+=(z-e.z)*.5}
-    Object.assign(e,{side:1-a[2],vx:-a[6],vy:a[7],vz:a[8],hp:a[9]/10,max:a[10]/10,state:a[11]&1?'fall':'fly',jam:!!(a[11]&2),man:!!(a[11]&4),target:bid.get(a[12])||null,g:a[13]||0});
+    Object.assign(e,{side:FF?(pi(a[14]||0)?1:0):fs(a[2]),f:FF?pi(a[14]||0):e.f,vx:CO?a[6]:-a[6],vy:a[7],vz:a[8],hp:a[9]/10,max:a[10]/10,state:a[11]&1?'fall':'fly',jam:!!(a[11]&2),man:!!(a[11]&4),target:bid.get(a[12])||null,g:a[13]||0});
     if(fresh&&MP.gotB&&e.z<12)newFlyerFx(e);return e}).filter(Boolean);
   S.prios=S.prios.filter(e=>S.e.includes(e));
   const oldp=new Map(S.p.filter(p=>p.kind==='int').map(p=>[p.id,p]));
   const ints=(o.p||[]).map(a=>{let p=oldp.get(a[0]);const fresh=!p;if(!p)p={kind:'int',id:a[0]};
-    Object.assign(p,{side:1-a[1],x:W-a[2],y:a[3],z:a[4],vx:-a[5],vy:a[6],vz:a[7]});
+    Object.assign(p,{side:FF?(pi(a[8]||0)?1:0):fs(a[1]),f:FF?pi(a[8]||0):p.f,x:fx(a[2]),y:a[3],z:a[4],vx:CO?a[5]:-a[5],vy:a[6],vz:a[7]});
     if(fresh){sfx('launch',p.side?.5:1,p.x,p.y);for(let i=0;i<6;i++)fxp({x:p.x+rnd(-10,10),y:p.y+rnd(-10,10),z:2,vx:rnd(-30,30),vy:rnd(-30,30),vz:rnd(0,10),life:1.2,max:1.2,s:rnd(3,6),c:'smoke'})}return p});
   S.p=S.p.filter(p=>p.kind==='shell').concat(ints);
-  for(const a of o.g||[]){const b=bid.get(a[0]);if(!b)continue;b.ang=Math.PI-a[1]/100;const n=Math.min(6,a[2]);for(let i=0;i<n;i++)MP.shotQ.push({t:MP.lt+i*.125/n,b})}
-  for(const v of o.ev||[]){const x=W-v[1];
+  for(const a of o.g||[]){const b=bid.get(a[0]);if(!b)continue;b.ang=CO?a[1]/100:Math.PI-a[1]/100;const n=Math.min(6,a[2]);for(let i=0;i<n;i++)MP.shotQ.push({t:MP.lt+i*.125/n,b})}
+  for(const v of o.ev||[]){const x=fx(v[1]);
     switch(v[0]){case 0:boom(x,v[2],v[3],v[4]/100,PALC[v[5]]);break;case 1:spark(x,v[2],v[3],PALC[v[4]],v[5]);break;
       case 2:S.craters.push({x,y:v[2],r:v[3]});if(S.craters.length>120)S.craters.shift();break;case 3:ruinFx(x,v[2],v[3],v[4]);break;
-      case 6:{const hb=bid.get(v[1]);if(hb)hitFx(hb,W-v[2],v[3],!!v[4],false);break}
+      case 6:{const hb=bid.get(v[1]);if(hb)hitFx(hb,fx(v[2]),v[3],!!v[4],false);break}
       case 4:if(SNDN[v[1]])sfx(SNDN[v[1]],v[2]/100);break;case 5:if(v[1]==null)break;S.shake=v[1];break;
       default:if(v[0]===5)S.shake=v[1]}}
-  for(const m of o.ms||[]){if(m[0])flash(String(m[0]));if(SNDN[m[1]])sfx(SNDN[m[1]])}
-  if(o.over!=null&&!S.over){S.over=true;closeMenu();const w=o.over===1;S.lastHq=MP.hqPos&&MP.hqPos[w?1:0];finale(w,()=>mpCard(w))}}
+  for(const m of o.ms||[]){if(m[2]!=null&&m[2]!==MP.slot)continue;if(m[0])flash(String(m[0]));if(SNDN[m[1]])sfx(SNDN[m[1]])}
+  if(CO&&o.co){const c=o.co;S.wave=c.w;S.phase=c.ph?'wave':'build';S.timer=c.tm/10;
+    if(S.A){S.A.em=c.hm;S.A.dead=!S.b.some(b=>b.ally&&b.type==='hq')}
+    c.fd.forEach((d,i)=>{if(S.F[i])S.F[i].dead=!!d});S.prios=c.pr.map(id=>S.e.find(e=>e.id===id)).filter(Boolean);
+    S.q=Array.from({length:c.qn},()=>({t:1e9,f:0}));
+    if(c.ad&&!MP.dead){MP.dead=true;closeMenu();flash('Твой штаб уничтожен. Теперь ты наблюдаешь за боем')}}
+  if(FF&&o.ff){const c=o.ff;S.wave=c.w;S.phase=c.ph?'wave':'build';S.timer=c.tm/10;S.money=c.pm[MP.slot];
+    {const np=c.pq?{by:c.pq[0],want:!!c.pq[1],yes:c.pq[2],n:c.pq[3]}:null;if(JSON.stringify(np)!==JSON.stringify(MP.fpq)){MP.fpq=np;ui()}}
+    for(let k=1;k<=NE;k++)if(S.F[k-1])S.F[k-1].dead=!!c.pd[pi(k)];
+    S.q=Array.from({length:c.qn},()=>({t:1e9,f:0}));
+    if(c.pd[MP.slot]&&!MP.dead){MP.dead=true;closeMenu();flash('Твой штаб уничтожен. Теперь ты наблюдаешь за боем')}}
+  if(CO&&o.over!=null&&!S.over){S.over=true;closeMenu();S.lastHq=null;const w=FF?o.over===MP.slot:o.over===1;finale(w,()=>FF?ffCard(w,o.over):coCard(w))}
+  else if(o.over!=null&&!S.over){S.over=true;closeMenu();const w=o.over===1;S.lastHq=MP.hqPos&&MP.hqPos[w?1:0];finale(w,()=>mpCard(w))}}
 function newFlyerFx(e){const lb=S.b.find(b=>b.type===SRC[e.kind]&&MUN[b.type]&&hyp(b.cx-e.x,b.cy-e.y)<60);if(lb){launchFx(lb,Math.floor(lb.ammo));e.boost=S.t+(FALLING.has(e.kind)?1.4:.8)}else launchFx({cx:e.x,cy:e.y});sfx('launch',.7,e.x,e.y);
   if(FALLING.has(e.kind)){sfx('rocket',sndAt(e.x,e.y));if(e.side===1)sfx('warn')}}
 // gunfire on the guest's screen is drawn locally from the host's shot counts
@@ -2204,7 +2536,7 @@ function shotFx(b){const st=stats(b),sx=b.cx,sy=b.cy,sz=6,spd=480;
   let tt=Math.hypot(t.x-sx,t.y-sy,t.z-sz)/spd,dx=0,dy=0,dz=0;
   for(let i=0;i<5;i++){const p=predict(t,tt);dx=p.x-sx;dy=p.y-sy;dz=p.z-sz+.5*GRAV*tt*tt;tt=Math.hypot(dx,dy,dz)/spd}
   const j=()=>rnd(-.035,.035)*spd;b.ang=Math.atan2(dy,dx);
-  S.p.push({kind:'shell',side:b.side,x:sx+Math.cos(b.ang)*14,y:sy+Math.sin(b.ang)*14,z:sz,vx:dx/tt+j(),vy:dy/tt+j(),vz:dz/tt+j(),life:tt+.25,dmg:0});
+  S.p.push({kind:'shell',side:b.side,f:b.f,x:sx+Math.cos(b.ang)*14,y:sy+Math.sin(b.ang)*14,z:sz,vx:dx/tt+j(),vy:dy/tt+j(),vz:dz/tt+j(),life:tt+.25,dmg:0});
   sfx('gun',.35,sx,sy);fxp({x:sx+Math.cos(b.ang)*16,y:sy+Math.sin(b.ang)*16,z:sz,vx:0,vy:0,vz:0,life:.07,max:.07,s:5,c:'flash'})}
 function guestUpdate(dt){
   if(S.paused)return;
@@ -2246,8 +2578,8 @@ function loop(now){
   perfStep(now-last);const dt=Math.min(.05,(now-last)/1000);last=now;computeVB();
   if(MP.role==='guest'){if(S.started)guestUpdate(dt)}
   else if(S.started&&!S.paused&&!S.over&&!(MP.on&&MP.wait))for(let i=0;i<S.speed;i++){update(dt);if(S.over)break}
-  if(MP.on)mpTick(dt);
-  if(MP.on&&S.paused&&S.msg){S.msg.t-=dt;if(S.msg.t<=0)S.msg=null} // notices still fade during a duel pause
+  if(NETON())mpTick(dt);
+  if(NETON()&&S.paused&&S.msg){S.msg.t-=dt;if(S.msg.t<=0)S.msg=null} // notices still fade during a duel pause
   if(S.fin)finUpdate(dt);
   else if(S.shake&&(S.paused||S.over))S.shake=Math.max(0,S.shake-dt*20); // the game update is not running, so let the shake die out here
   if(S.pend&&S.pend.length){S.pT+=dt;S.pend=S.pend.filter(q=>{if(S.pT<q.t)return true;boom(q.x,q.y,q.z,q.k==='ballistic'||q.k==='hyper'?1.2:.8,'#ff8a3d',true);sfx('pop',.6,q.x,q.y);return false})}
@@ -2259,6 +2591,9 @@ function loop(now){
 }
 requestAnimationFrame(loop);
 </script>
+
+
+</body></html>
 <script>if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 
 </body></html>
